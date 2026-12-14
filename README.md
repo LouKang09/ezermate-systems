@@ -16,3 +16,6 @@ Registration creates an empty workspace and owner account in PENDING status. Pla
 
 ### Admin Control v2
 The retail administration interface has a subscription dashboard, account directory, new account applications, manually confirmed subscription payments and system logs. Approval, subscription status and business access are independent. Owner email confirmation is manual (not OTP). Existing non-pending accounts are preserved as approved; new accounts require review. The manual payment ledger records actual receipts and does not automatically extend access; update subscriptions separately. No franchise royalties or supply-chain features. Fees are entered per business; no hard-coded plan prices.
+
+### UI design system
+The POS and Admin Control use native HTML/JavaScript, shadcn/ui-inspired accessible component patterns, and locally served Lucide 0.468.0 SVG icons (https://lucide.dev; ISC license). Docker copies the pinned package bundle into public/vendor. For local development after npm install, copy node_modules/lucide/dist/umd/lucide.min.js to public/vendor/lucide.js before starting. Ctrl/Command+K opens a searchable navigation dialog limited to the signed-in user's visible navigation. No React migration or business logic changes.

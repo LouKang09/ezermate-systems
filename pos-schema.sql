@@ -1,0 +1,44 @@
+CREATE TABLE IF NOT EXISTS ez_workspaces (
+ id uuid PRIMARY KEY, name text NOT NULL, owner_email text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','TRIAL','PAID','UNPAID','HOLD')), plan text NOT NULL DEFAULT 'Unassigned', expires_at timestamptz, created_at timestamptz DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ez_branches (
+ workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), id uuid NOT NULL, name text NOT NULL, address text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true, PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,name)
+);
+CREATE TABLE IF NOT EXISTS ez_users (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), email text NOT NULL UNIQUE, name text NOT NULL, password_hash text NOT NULL, role text NOT NULL CHECK(role IN ('OWNER','ADMIN','CASHIER')), branch_id uuid, active boolean NOT NULL DEFAULT true, created_at timestamptz DEFAULT now(),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id), UNIQUE(workspace_id,id),
+ CHECK(role <> 'CASHIER' OR branch_id IS NOT NULL)
+);
+CREATE TABLE IF NOT EXISTS ez_sessions (
+ token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES ez_users(id) ON DELETE CASCADE, expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ez_sessions_user ON ez_sessions(user_id);
+CREATE TABLE IF NOT EXISTS ez_categories (
+ workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), id uuid NOT NULL, name text NOT NULL, color text NOT NULL, PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,name)
+);
+CREATE TABLE IF NOT EXISTS ez_products (
+ workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), id uuid NOT NULL, category_id uuid NOT NULL, name text NOT NULL, sku text NOT NULL, price_cents bigint NOT NULL CHECK(price_cents>=0), cost_cents bigint NOT NULL CHECK(cost_cents>=0), track_stock boolean NOT NULL, active boolean NOT NULL DEFAULT true, color text NOT NULL, PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,sku), FOREIGN KEY(workspace_id,category_id) REFERENCES ez_categories(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_stock (
+ workspace_id uuid NOT NULL, branch_id uuid NOT NULL, product_id uuid NOT NULL, qty bigint NOT NULL DEFAULT 0 CHECK(qty>=0), low_threshold bigint NOT NULL DEFAULT 0 CHECK(low_threshold>=0), PRIMARY KEY(workspace_id,branch_id,product_id), FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id), FOREIGN KEY(workspace_id,product_id) REFERENCES ez_products(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_sales (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, branch_id uuid NOT NULL, cashier_id uuid NOT NULL, request_id uuid NOT NULL, total_cents bigint NOT NULL CHECK(total_cents>=0), cost_cents bigint NOT NULL CHECK(cost_cents>=0), payment text NOT NULL CHECK(payment IN ('CASH','GCASH','CARD','OTHER')), reference text, tender_cents bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request_id), FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id), FOREIGN KEY(workspace_id,cashier_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_sales_scope_date ON ez_sales(workspace_id,branch_id,created_at);
+CREATE TABLE IF NOT EXISTS ez_sale_items (
+ workspace_id uuid NOT NULL, sale_id uuid NOT NULL, product_id uuid NOT NULL, name text NOT NULL, category_name text NOT NULL, qty bigint NOT NULL CHECK(qty>0), unit_cents bigint NOT NULL, cost_cents bigint NOT NULL,
+ PRIMARY KEY(workspace_id,sale_id,product_id), FOREIGN KEY(workspace_id,sale_id) REFERENCES ez_sales(workspace_id,id), FOREIGN KEY(workspace_id,product_id) REFERENCES ez_products(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_movements (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, branch_id uuid NOT NULL, product_id uuid NOT NULL, user_id uuid NOT NULL, delta bigint NOT NULL, balance bigint NOT NULL, kind text NOT NULL, remarks text NOT NULL, created_at timestamptz DEFAULT now(), PRIMARY KEY(workspace_id,id),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id), FOREIGN KEY(workspace_id,product_id) REFERENCES ez_products(workspace_id,id), FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_expenses (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, branch_id uuid NOT NULL, user_id uuid NOT NULL, description text NOT NULL, amount_cents bigint NOT NULL CHECK(amount_cents>0), created_at timestamptz DEFAULT now(), PRIMARY KEY(workspace_id,id), FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id), FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_subscription_audit (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), old_status text NOT NULL, new_status text NOT NULL, plan text NOT NULL, expires_at timestamptz, remarks text NOT NULL, created_at timestamptz DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ez_platform_sessions(token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL, key_hash text NOT NULL);

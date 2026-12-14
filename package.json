@@ -5,12 +5,13 @@
   "description": "EzerMate Systems — POS and business technology",
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check public/app.js && node --check pos.mjs && node --check public/pos-app.js"
+    "check": "node --check server.mjs && node --check public/app.js && node --check pos.mjs && node --check public/pos-app.js && node --check public/pos-ui.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
-    "pg": "8.13.1"
+    "pg": "8.13.1",
+    "lucide": "0.468.0"
   }
 }

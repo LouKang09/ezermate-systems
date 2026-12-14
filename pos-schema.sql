@@ -68,3 +68,6 @@ CREATE TABLE IF NOT EXISTS ez_subscription_payments (
  recorded_at timestamptz NOT NULL DEFAULT now(), UNIQUE(method,reference)
 );
 CREATE INDEX IF NOT EXISTS ez_subscription_payments_date ON ez_subscription_payments(paid_at DESC);
+
+-- Per-business branding; no existing account is overwritten.
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS appearance jsonb NOT NULL DEFAULT '{}'::jsonb;

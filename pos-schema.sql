@@ -42,3 +42,29 @@ CREATE TABLE IF NOT EXISTS ez_subscription_audit (
  id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), old_status text NOT NULL, new_status text NOT NULL, plan text NOT NULL, expires_at timestamptz, remarks text NOT NULL, created_at timestamptz DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS ez_platform_sessions(token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL, key_hash text NOT NULL);
+
+-- Admin Control v2: additive migration, preserving existing subscriptions.
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS access_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS application_status text CHECK(application_status IN ('PENDING','APPROVED','REJECTED'));
+UPDATE ez_workspaces SET application_status=CASE WHEN status='PENDING' THEN 'PENDING' ELSE 'APPROVED' END WHERE application_status IS NULL;
+ALTER TABLE ez_workspaces ALTER COLUMN application_status SET DEFAULT 'PENDING';
+ALTER TABLE ez_workspaces ALTER COLUMN application_status SET NOT NULL;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS owner_phone text;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS requested_plan text;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS email_reviewed_at timestamptz;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS review_note text;
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS subscription_cents bigint NOT NULL DEFAULT 0 CHECK(subscription_cents>=0);
+CREATE TABLE IF NOT EXISTS ez_platform_audit (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES ez_workspaces(id),
+ action text NOT NULL, remarks text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ez_platform_audit_date ON ez_platform_audit(created_at DESC);
+CREATE TABLE IF NOT EXISTS ez_subscription_payments (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES ez_workspaces(id),
+ plan text NOT NULL, amount_cents bigint NOT NULL CHECK(amount_cents>0),
+ method text NOT NULL CHECK(method IN ('CASH','GCASH','BANK','CARD','OTHER')),
+ reference text NOT NULL, paid_at timestamptz NOT NULL, remarks text NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT now(), UNIQUE(method,reference)
+);
+CREATE INDEX IF NOT EXISTS ez_subscription_payments_date ON ez_subscription_payments(paid_at DESC);

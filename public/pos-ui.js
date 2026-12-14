@@ -16,7 +16,7 @@ function enhance(){
  document.querySelectorAll('.nav button').forEach(b=>{const key=b.dataset.adminView||b.dataset.view;const s=b.querySelector('.nav-icon');if(s&&!s.dataset.ezDecorated){s.textContent='';add(s,navIcons[key]||'circle');}if(b.classList.contains('active'))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
  document.querySelectorAll('#root button,dialog button').forEach(b=>{
  if(b.dataset.ezDecorated||b.closest('.nav')||b.classList.contains('password-toggle')||b.classList.contains('tile')||b.hasAttribute('data-category')||b.classList.contains('ez-command-item'))return;
- let name=actionIcons[b.dataset.action];if(!name)for(const [key,value] of Object.entries(dataIcons))if(b.dataset[key]!==undefined){name=value;break}
+ let name=b.hasAttribute('data-mobile-menu')?'panel-left':actionIcons[b.dataset.action];if(!name)for(const [key,value] of Object.entries(dataIcons))if(b.dataset[key]!==undefined){name=value;break}
  const label=b.textContent.trim();if(!name)name=textIcons[label];if(b.dataset.add&&b.closest('.qty'))name='plus';
  if(!name)return;
  if(['☰','✕','−','+'].includes(label)){b.textContent='';b.setAttribute('aria-label',b.getAttribute('aria-label')||({'☰':'Toggle navigation','✕':'Close','−':'Decrease quantity','+':'Increase quantity'}[label]));}
@@ -50,5 +50,8 @@ function openCommand(){
  document.body.append(d);d.showModal();draw();input.focus();
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&root.querySelector('.shell .nav')&&!document.querySelector('dialog[open]')){e.preventDefault();openCommand()}});
+function mobileClose(){const shell=root.querySelector('.shell.mobile-menu-open');if(!shell)return;shell.classList.remove('mobile-menu-open');shell.querySelector('[data-mobile-menu]')?.setAttribute('aria-expanded','false')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-mobile-menu]');if(b){const shell=b.closest('.shell');const on=shell.classList.toggle('mobile-menu-open');b.setAttribute('aria-expanded',String(on));if(on)shell.querySelector('aside button')?.focus();return}if(root.querySelector('.shell.mobile-menu-open')&&!e.target.closest('aside'))mobileClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&root.querySelector('.shell.mobile-menu-open')){mobileClose();root.querySelector('[data-mobile-menu]')?.focus()}});
 new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,characterData:true});enhance();
 })();

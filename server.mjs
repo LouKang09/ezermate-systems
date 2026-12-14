@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { initPos, handlePos, posReady } from './pos.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -210,6 +211,8 @@ async function handleContact(req, res) {
   }
 }
 
+try { await initPos(); console.log('Ezermate POS database ready:', posReady()); }
+catch (e) { console.error('Ezermate POS initialization failed:', e.code || e.name); }
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -225,6 +228,9 @@ const server = http.createServer(async (req, res) => {
   if (path === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
     return json(res, 200, { status: 'ok' });
   }
+  if (path === '/api/pos/health' && req.method === 'GET') return json(res,posReady()?200:503,{status:posReady()?'ready':'unavailable'});
+  if (path.startsWith('/api/pos/')) return handlePos(req,res,path);
+  if (path === '/pos' || path === '/pos/' || path === '/admin-control' || path === '/admin-control/') path='/pos.html';
   if (path === '/api/visitors' && req.method === 'GET') {
     const existingId = visitorId(req);
     if (!isCrawler(req) && !existingId) {

@@ -1,1 +1,16 @@
-{"name":"ezermate-systems","version":"1.0.0","private":true,"description":"EzerMate Systems — POS and business technology","scripts":{"start":"node server.mjs","check":"node --check server.mjs && node --check public/app.js"},"engines":{"node":">=22"}}
+{
+  "name": "ezermate-systems",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EzerMate Systems — POS and business technology",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check pos.mjs && node --check public/pos-app.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "pg": "8.13.1"
+  }
+}

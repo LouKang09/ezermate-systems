@@ -15,7 +15,7 @@ const pass=v=>{need(typeof v==='string'&&v.length>=12&&v.length<=128,'Password m
 const id=v=>{need(typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),'Invalid record ID');return v};
 const integer=(v,min=0,max=100000000)=>{need(Number.isSafeInteger(v)&&v>=min&&v<=max,'Invalid quantity or amount');return v};
 const color=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v:'#237650';
-const active=w=>['TRIAL','PAID'].includes(w.status)&&w.expires_at&&new Date(w.expires_at)>new Date();
+const active=w=>w.access_enabled===true&&w.application_status==='APPROVED'&&['TRIAL','PAID'].includes(w.status)&&w.expires_at&&new Date(w.expires_at)>new Date();
 const q=(s,p=[])=>pool.query(s,p);
 async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');const r=await fn((s,p=[])=>c.query(s,p));await c.query('COMMIT');return r}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
 let ready=false;
@@ -28,24 +28,87 @@ async function body(req){need((req.headers['content-type']||'').startsWith('appl
 const limits=new Map();
 function limit(req,key){const now=Date.now(),k=key+':'+String(req.socket.remoteAddress);if(limits.size>5000)for(const [i,v] of limits)if(v.until<now)limits.delete(i);const prev=limits.get(k);const strict=key==='platform';const v=prev&&prev.until>now?prev:{n:0,until:now+(strict?900000:600000)};v.n++;limits.set(k,v);need(v.n<=(strict?5:40),strict?'Too many administrator sign-in attempts. Try again in 15 minutes.':'Too many attempts. Try again later.',429)}
 function origin(req){const o=req.headers.origin;need(o&&['https://ezermatesystems.com','https://www.ezermatesystems.com',process.env.POS_PUBLIC_ORIGIN].includes(o),'Origin not allowed',403);need(req.headers['x-ez-pos']==='1','Invalid request',403)}
-async function auth(req){const t=getCookie(req,'ez_pos_session');need(/^[a-f0-9]{64}$/.test(t),'Sign in required',401);const r=await q('SELECT u.id,u.workspace_id,u.email,u.name,u.role,u.branch_id,w.name AS business,w.status,w.plan,w.expires_at FROM ez_sessions s JOIN ez_users u ON u.id=s.user_id JOIN ez_workspaces w ON w.id=u.workspace_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active',[hash(t)]);need(r.rowCount===1,'Sign in required',401);return r.rows[0]}
+async function auth(req){const t=getCookie(req,'ez_pos_session');need(/^[a-f0-9]{64}$/.test(t),'Sign in required',401);const r=await q('SELECT u.id,u.workspace_id,u.email,u.name,u.role,u.branch_id,w.name AS business,w.status,w.plan,w.expires_at,w.access_enabled,w.application_status,w.subscription_cents FROM ez_sessions s JOIN ez_users u ON u.id=s.user_id JOIN ez_workspaces w ON w.id=u.workspace_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active',[hash(t)]);need(r.rowCount===1,'Sign in required',401);return r.rows[0]}
 async function platform(req){const t=getCookie(req,'ez_platform_session'),k=process.env.POS_PLATFORM_ADMIN_KEY;need(k&&k.length>=8,'Configure POS_PLATFORM_ADMIN_KEY in Railway (minimum 8 characters)',503);need(/^[a-f0-9]{64}$/.test(t),'Platform sign-in required',401);const r=await q('SELECT 1 FROM ez_platform_sessions WHERE token_hash=$1 AND key_hash=$2 AND expires_at>now()',[hash(t),hash(k)]);need(r.rowCount,'Platform sign-in required',401)}
 const admin=u=>need(['OWNER','ADMIN'].includes(u.role),'Administrator access required',403);
 async function branchFor(u,value,allowAll=false,query=q){if(u.role==='CASHIER'){need(!value||value===u.branch_id,'Branch access denied',403);value=u.branch_id}if(!value&&allowAll)return null;value=id(value);const r=await query('SELECT id FROM ez_branches WHERE workspace_id=$1 AND id=$2 AND active',[u.workspace_id,value]);need(r.rowCount,'Branch not found',404);return value}
 async function scoped(req,res,path){
  const method=req.method;if(!['GET','POST','PATCH'].includes(method))throw error(405,'Method not allowed');if(method!=='GET')origin(req);
  const b=method==='GET'?{}:await body(req),url=new URL(req.url,'http://localhost'),query=url.searchParams;
- if(path==='/register'&&method==='POST'){limit(req,'register');const e=email(b.email),name=str(b.name),business=str(b.business),password=pw(pass(b.password)),w=randomUUID(),u=randomUUID();await tx(async query=>{await query('INSERT INTO ez_workspaces(id,name,owner_email) VALUES($1,$2,$3)',[w,business,e]);await query("INSERT INTO ez_users(id,workspace_id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5,'OWNER')",[u,w,e,name,password])});return send(res,201,{message:'Account submitted for platform approval. No business records have been created.'})}
+ if(path==='/register'&&method==='POST'){limit(req,'register');const e=email(b.email),name=str(b.name),business=str(b.business),password=pw(pass(b.password)),w=randomUUID(),u=randomUUID();const phone=b.phone?str(b.phone,32):null;need(!phone||/^[+0-9 ()-]{7,32}$/.test(phone),'Invalid phone number');await tx(async query=>{await query('INSERT INTO ez_workspaces(id,name,owner_email,owner_phone) VALUES($1,$2,$3,$4)',[w,business,e,phone]);await query("INSERT INTO ez_users(id,workspace_id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5,'OWNER')",[u,w,e,name,password])});return send(res,201,{message:'Account submitted for platform approval. No business records have been created.'})}
  if(path==='/login'&&method==='POST'){limit(req,'login');const e=email(b.email);need(typeof b.password==='string'&&b.password.length<=128,'Invalid credentials',401);const r=await q('SELECT id,password_hash,active FROM ez_users WHERE email=$1',[e]);const u=r.rows[0];const ok=verify(b.password,u?.password_hash||'00000000000000000000000000000000:'+ '0'.repeat(128));need(u?.active&&ok,'Invalid credentials',401);const t=token();await q("INSERT INTO ez_sessions VALUES($1,$2,now()+interval '12 hours')",[hash(t),u.id]);return send(res,200,{ok:true},cookie('ez_pos_session',t))}
  if(path==='/platform/login'&&method==='POST'){limit(req,'platform');const k=process.env.POS_PLATFORM_ADMIN_KEY;need(k&&k.length>=8,'Configure a platform administrator key of at least 8 characters in Railway',503);need(typeof b.key==='string'&&b.key.length>=8&&equal(k,b.key),'Invalid administrator key',401);const t=token();await q("INSERT INTO ez_platform_sessions VALUES($1,now()+interval '4 hours',$2)",[hash(t),hash(k)]);return send(res,200,{ok:true},cookie('ez_platform_session',t,14400))}
  if(path.startsWith('/platform/')){await platform(req);if(path==='/platform/logout'&&method==='POST'){await q('DELETE FROM ez_platform_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_platform_session'))]);return send(res,200,{ok:true},cookie('ez_platform_session','',0))}
- if(path==='/platform/accounts'&&method==='GET'){return send(res,200,(await q('SELECT w.*, (SELECT count(*) FROM ez_branches b WHERE b.workspace_id=w.id) AS branches FROM ez_workspaces w ORDER BY created_at DESC')).rows)}
+ if(path==='/platform/accounts'&&method==='GET'){
+ const rows=(await q(`SELECT w.*,u.name AS owner_name,u.active AS owner_active,
+ (SELECT count(*) FROM ez_branches b WHERE b.workspace_id=w.id AND b.active) AS branches,
+ (SELECT count(*) FROM ez_users s WHERE s.workspace_id=w.id) AS user_count
+ FROM ez_workspaces w LEFT JOIN ez_users u ON u.workspace_id=w.id AND u.role='OWNER' ORDER BY w.created_at DESC`)).rows;
+ return send(res,200,rows.map(a=>({...a,access:!!active(a)&&a.owner_active===true})))}
  if(path==='/platform/history'&&method==='GET')return send(res,200,(await q('SELECT * FROM ez_subscription_audit WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 100',[id(query.get('workspace'))])).rows);
- if(path==='/platform/subscription'&&method==='PATCH'){const w=id(b.workspace),status=str(b.status),plan=str(b.plan,80),remarks=str(b.remarks,500);need(['PENDING','TRIAL','PAID','UNPAID','HOLD'].includes(status),'Invalid status');let expires=b.expiresAt?new Date(b.expiresAt):null;if(status==='TRIAL'&&!expires)expires=new Date(Date.now()+30*86400000);need(!expires||Number.isFinite(+expires),'Invalid expiration');if(['TRIAL','PAID'].includes(status))need(expires&&expires>new Date(),'Active status requires a future expiry');await tx(async query=>{const r=await query('SELECT status FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w]);need(r.rowCount,'Workspace not found',404);await query('UPDATE ez_workspaces SET status=$2,plan=$3,expires_at=$4 WHERE id=$1',[w,status,plan,expires]);await query('INSERT INTO ez_subscription_audit(id,workspace_id,old_status,new_status,plan,expires_at,remarks) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),w,r.rows[0].status,status,plan,expires,remarks])});return send(res,200,{ok:true})}throw error(404,'Not found')}
+ if(path==='/platform/detail'&&method==='GET'){
+ const w=id(query.get('workspace'));
+ const [account,branches,users,payments]=await Promise.all([q('SELECT id FROM ez_workspaces WHERE id=$1',[w]),q('SELECT id,name,address,active FROM ez_branches WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT u.id,u.name,u.email,u.role,u.active,b.name AS branch FROM ez_users u LEFT JOIN ez_branches b ON b.workspace_id=u.workspace_id AND b.id=u.branch_id WHERE u.workspace_id=$1 ORDER BY u.created_at',[w]),q('SELECT * FROM ez_subscription_payments WHERE workspace_id=$1 ORDER BY paid_at DESC LIMIT 100',[w])]);
+ need(account.rowCount,'Account not found',404);return send(res,200,{branches:branches.rows,users:users.rows,payments:payments.rows})}
+ if(path==='/platform/review'&&method==='PATCH'){
+ const w=id(b.workspace),decision=str(b.decision),remarks=str(b.remarks,500);
+ need(['APPROVED','REJECTED','PENDING'].includes(decision),'Invalid review decision');
+ await tx(async query=>{
+ const old=(await query('SELECT application_status,email_reviewed_at FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w])).rows[0];need(old,'Workspace not found',404);
+ const verified=b.emailReviewed===true?new Date():old.email_reviewed_at;
+ need(decision!=='APPROVED'||verified,'Confirm owner email manually before approving');
+ await query('UPDATE ez_workspaces SET application_status=$2,email_reviewed_at=$3,reviewed_at=now(),review_note=$4 WHERE id=$1',[w,decision,verified,remarks]);
+ await query('INSERT INTO ez_platform_audit(id,workspace_id,action,remarks) VALUES($1,$2,$3,$4)',[randomUUID(),w,'APPLICATION_'+decision,remarks]);
+ });return send(res,200,{ok:true})}
+ if(path==='/platform/access'&&method==='PATCH'){
+ const w=id(b.workspace),remarks=str(b.remarks,500);need(typeof b.enabled==='boolean','Invalid access status');
+ await tx(async query=>{const r=await query('UPDATE ez_workspaces SET access_enabled=$2 WHERE id=$1 RETURNING id',[w,b.enabled]);need(r.rowCount,'Workspace not found',404);
+ await query('INSERT INTO ez_platform_audit(id,workspace_id,action,remarks) VALUES($1,$2,$3,$4)',[randomUUID(),w,b.enabled?'ACCESS_ENABLED':'ACCESS_DISABLED',remarks])});
+ return send(res,200,{ok:true})}
+ if(path==='/platform/user-access'&&method==='PATCH'){
+ const w=id(b.workspace),uid=id(b.user),remarks=str(b.remarks,500);need(typeof b.enabled==='boolean','Invalid user access');
+ await tx(async query=>{const r=await query("UPDATE ez_users SET active=$3 WHERE workspace_id=$1 AND id=$2 AND role<>'OWNER' RETURNING id",[w,uid,b.enabled]);need(r.rowCount,'Staff account not found or protected',404);
+ if(!b.enabled)await query('DELETE FROM ez_sessions WHERE user_id=$1',[uid]);
+ await query('INSERT INTO ez_platform_audit(id,workspace_id,action,remarks) VALUES($1,$2,$3,$4)',[randomUUID(),w,b.enabled?'STAFF_ENABLED':'STAFF_DISABLED',uid+' · '+remarks])});return send(res,200,{ok:true})}
+ if(path==='/platform/subscription'&&method==='PATCH'){
+ const w=id(b.workspace),status=str(b.status),plan=str(b.plan,80),remarks=str(b.remarks,500),amount=integer(b.amount,0,1000000000);
+ need(['PENDING','TRIAL','PAID','UNPAID','HOLD'].includes(status),'Invalid status');
+ let expires=b.expiresAt?new Date(b.expiresAt):null;if(status==='TRIAL'&&!expires)expires=new Date(Date.now()+30*86400000);
+ need(!expires||Number.isFinite(+expires),'Invalid expiration');if(['TRIAL','PAID'].includes(status))need(expires&&expires>new Date(),'Active status requires a future expiry');
+ await tx(async query=>{const r=await query('SELECT status,application_status,plan,subscription_cents,expires_at FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w]);need(r.rowCount,'Workspace not found',404);const old=r.rows[0];
+ need(!['TRIAL','PAID'].includes(status)||old.application_status==='APPROVED','Approve the business application before activating a subscription',409);
+ await query('UPDATE ez_workspaces SET status=$2,plan=$3,expires_at=$4,subscription_cents=$5 WHERE id=$1',[w,status,plan,expires,amount]);
+ await query('INSERT INTO ez_subscription_audit(id,workspace_id,old_status,new_status,plan,expires_at,remarks) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),w,old.status,status,plan,expires,remarks]);
+ await query('INSERT INTO ez_platform_audit(id,workspace_id,action,remarks) VALUES($1,$2,$3,$4)',[randomUUID(),w,'SUBSCRIPTION_UPDATED',old.plan+' / '+old.status+' → '+plan+' / '+status+'; amount '+old.subscription_cents+' → '+amount+' centavos; '+remarks]);
+ });return send(res,200,{ok:true})}
+ if(path==='/platform/payments'&&method==='POST'){
+ const w=id(b.workspace),amount=integer(b.amount,1,1000000000),method=str(b.method),reference=str(b.reference,120),remarks=str(b.remarks,500),paid=new Date(b.paidAt);
+ need(b.verified===true,'Confirm the payment was received before recording');
+ need(['CASH','GCASH','BANK','CARD','OTHER'].includes(method),'Invalid payment method');need(typeof b.paidAt==='string'&&Number.isFinite(+paid)&&paid<=new Date(),'Invalid payment date');
+ await tx(async query=>{const a=(await query('SELECT plan,application_status FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w])).rows[0];need(a,'Workspace not found',404);need(a.application_status==='APPROVED','Approve account before recording payment',409);
+ await query('INSERT INTO ez_subscription_payments(id,workspace_id,plan,amount_cents,method,reference,paid_at,remarks) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),w,a.plan,amount,method,reference,paid,remarks]);
+ await query('INSERT INTO ez_platform_audit(id,workspace_id,action,remarks) VALUES($1,$2,$3,$4)',[randomUUID(),w,'PAYMENT_RECORDED',method+' · '+reference+' · '+amount+' centavos · '+remarks]);
+ });return send(res,201,{ok:true})}
+ if(path==='/platform/payments'&&method==='GET'){
+ const rows=(await q('SELECT p.*,w.name AS business FROM ez_subscription_payments p JOIN ez_workspaces w ON w.id=p.workspace_id ORDER BY p.paid_at DESC LIMIT 1000')).rows;
+ return send(res,200,rows)}
+ if(path==='/platform/audit'&&method==='GET')return send(res,200,(await q('SELECT a.*,w.name AS business FROM ez_platform_audit a JOIN ez_workspaces w ON w.id=a.workspace_id ORDER BY a.created_at DESC LIMIT 500')).rows);
+ if(path==='/platform/summary'&&method==='GET'){
+ const [counts,payments,daily]=await Promise.all([
+ q(`SELECT count(*) AS total,count(*) FILTER(WHERE application_status='PENDING') AS pending,
+ count(*) FILTER(WHERE application_status='APPROVED' AND access_enabled AND status='TRIAL' AND expires_at>now()) AS trials,
+ count(*) FILTER(WHERE application_status='APPROVED' AND access_enabled AND status='PAID' AND expires_at>now()) AS paid,
+ count(*) FILTER(WHERE application_status='APPROVED' AND access_enabled AND status IN ('TRIAL','PAID') AND expires_at>now()) AS active,
+ COALESCE(sum(subscription_cents) FILTER(WHERE application_status='APPROVED' AND (status='UNPAID' OR (status IN ('TRIAL','PAID') AND expires_at<=now()))),0) AS due
+ FROM ez_workspaces`),
+ q(`SELECT COALESCE(sum(amount_cents),0) AS lifetime,COALESCE(sum(amount_cents) FILTER(WHERE paid_at>=date_trunc('month',now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila'),0) AS month FROM ez_subscription_payments`),
+ q(`SELECT to_char(paid_at AT TIME ZONE 'Asia/Manila','YYYY-MM-DD') AS day,sum(amount_cents) AS amount FROM ez_subscription_payments WHERE paid_at>=now()-interval '30 days' GROUP BY day ORDER BY day`)
+ ]);return send(res,200,{...counts.rows[0],...payments.rows[0],daily:daily.rows})}
+ throw error(404,'Not found')}
  const u=await auth(req),w=u.workspace_id;
  if(path==='/me'&&method==='GET')return send(res,200,{...u,access:!!active(u)});
  if(path==='/logout'&&method==='POST'){await q('DELETE FROM ez_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_pos_session'))]);return send(res,200,{ok:true},cookie('ez_pos_session','',0))}
- need(active(u),'Subscription pending, expired or suspended. Contact Ezermate.',403);
+ need(active(u),'Account access, application or subscription is blocked. Contact Ezermate.',403);
  if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0) AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows})}
  if(path==='/branches'&&method==='POST'){admin(u);await q('INSERT INTO ez_branches(workspace_id,id,name,address) VALUES($1,$2,$3,$4)',[w,randomUUID(),str(b.name),typeof b.address==='string'?b.address.slice(0,250):'']);return send(res,201,{ok:true})}
  if(path==='/categories'&&['POST','PATCH'].includes(method)){admin(u);if(method==='POST')await q('INSERT INTO ez_categories(workspace_id,id,name,color) VALUES($1,$2,$3,$4)',[w,randomUUID(),str(b.name),color(b.color)]);else {const r=await q('UPDATE ez_categories SET name=$3,color=$4 WHERE workspace_id=$1 AND id=$2',[w,id(b.id),str(b.name),color(b.color)]);need(r.rowCount,'Not found',404)}return send(res,200,{ok:true})}

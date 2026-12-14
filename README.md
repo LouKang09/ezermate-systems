@@ -19,3 +19,5 @@ The retail administration interface has a subscription dashboard, account direct
 
 ### UI design system
 The POS and Admin Control use native HTML/JavaScript, shadcn/ui-inspired accessible component patterns, and locally served Lucide 0.468.0 SVG icons (https://lucide.dev; ISC license). Docker copies the pinned package bundle into public/vendor. For local development after npm install, copy node_modules/lucide/dist/umd/lucide.min.js to public/vendor/lucide.js before starting. Ctrl/Command+K opens a searchable navigation dialog limited to the signed-in user's visible navigation. No React migration or business logic changes.
+
+Workspace appearance is owner-only and persisted per workspace: display name, resized raster logo, primary/sidebar/background colors, content mode, sidebar layout and chart preference. Charts use server-scoped sales data and native SVG/CSS, not React Recharts. The platform administration theme stays independent.

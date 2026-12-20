@@ -75,7 +75,11 @@ with sync_playwright() as p:
         click('[data-form=login] .primary')
         find('.shell').wait_for()
     def choose(name,value): find(('#hardware-form ' if name!='payment' else '')+'[name='+name+']').select_option(value)
-    def wait(s): page.wait_for_function(s)
+    def wait(s):
+        for _ in range(100):
+            if page.evaluate(s): return
+            page.wait_for_timeout(50)
+        raise AssertionError(s)
     def send_job(selector):
         n=page.evaluate('jobs.length')
         click(selector)

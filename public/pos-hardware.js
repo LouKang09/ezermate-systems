@@ -49,7 +49,12 @@ function format(r,width,raw=false){
     line(item.name);
     pair(item.qty+' x '+currency(item.unit_cents),currency(Number(item.qty)*Number(item.unit_cents)));
   }
-  rule();pair('TOTAL',currency(r.total_cents));pair('Payment',r.payment);
+  rule();
+  if(r.returned_at)line('*** REFUNDED ***',true);
+  if(Number(r.discount_cents))pair('Discount','-'+currency(r.discount_cents));
+  if(Number(r.redeemed))pair('Points used','-'+currency(r.redeemed*100));
+  if(Number(r.earned))pair('Points earned',String(r.earned));
+  pair('TOTAL',currency(r.total_cents));pair('Payment',r.payment);
   if(r.payment==='CASH'){
     pair('Tender',currency(r.tender_cents));
     pair('Change',currency(Number(r.tender_cents)-Number(r.total_cents)));

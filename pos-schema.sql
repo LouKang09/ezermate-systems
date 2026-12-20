@@ -100,3 +100,68 @@ CREATE TABLE IF NOT EXISTS ez_inquiry_quotes (
  created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(inquiry_id,revision)
 );
+
+-- Register operations. Existing sales retain their original amounts and identities.
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS points_rate integer NOT NULL DEFAULT 0;
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS discount_limit integer NOT NULL DEFAULT 0;
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS allow_returns boolean NOT NULL DEFAULT false;
+ALTER TABLE ez_products ADD COLUMN IF NOT EXISTS variant_group text NOT NULL DEFAULT '';
+ALTER TABLE ez_products ADD COLUMN IF NOT EXISTS extras uuid[] NOT NULL DEFAULT '{}';
+
+CREATE TABLE IF NOT EXISTS ez_members (
+ workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), id uuid NOT NULL,
+ name text NOT NULL, code text NOT NULL, contact text NOT NULL DEFAULT '',
+ points bigint NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,code)
+);
+CREATE TABLE IF NOT EXISTS ez_shifts (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, branch_id uuid NOT NULL, cashier_id uuid NOT NULL,
+ started timestamptz NOT NULL DEFAULT now(), ended timestamptz,
+ opening bigint NOT NULL CHECK(opening>=0), counted bigint, expected bigint, note text NOT NULL DEFAULT '',
+ PRIMARY KEY(workspace_id,id),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,cashier_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ez_one_shift ON ez_shifts(workspace_id,cashier_id) WHERE ended IS NULL;
+CREATE TABLE IF NOT EXISTS ez_cash_entries (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, shift_id uuid NOT NULL,
+ delta bigint NOT NULL, reason text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id), FOREIGN KEY(workspace_id,shift_id) REFERENCES ez_shifts(workspace_id,id)
+);
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS shift_id uuid;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS member_id uuid;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS earned bigint NOT NULL DEFAULT 0;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS redeemed bigint NOT NULL DEFAULT 0;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS discount_cents bigint NOT NULL DEFAULT 0;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS discount_reason text NOT NULL DEFAULT '';
+ALTER TABLE ez_sale_items ADD COLUMN IF NOT EXISTS tracked boolean;
+CREATE INDEX IF NOT EXISTS ez_shift_sales ON ez_sales(workspace_id,shift_id);
+CREATE INDEX IF NOT EXISTS ez_member_sales ON ez_sales(workspace_id,member_id);
+CREATE TABLE IF NOT EXISTS ez_returns (
+ workspace_id uuid NOT NULL, sale_id uuid NOT NULL, user_id uuid NOT NULL, shift_id uuid,
+ reason text NOT NULL, restocked boolean NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,sale_id),
+ FOREIGN KEY(workspace_id,sale_id) REFERENCES ez_sales(workspace_id,id),
+ FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id),
+ FOREIGN KEY(workspace_id,shift_id) REFERENCES ez_shifts(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_stock_transfers (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, user_id uuid NOT NULL,
+ source uuid NOT NULL, destination uuid NOT NULL, product_id uuid NOT NULL,
+ qty bigint NOT NULL CHECK(qty>0), note text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id), CHECK(source<>destination),
+ FOREIGN KEY(workspace_id,source) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,destination) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,product_id) REFERENCES ez_products(workspace_id,id),
+ FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE TABLE IF NOT EXISTS ez_held (
+ workspace_id uuid NOT NULL, id uuid NOT NULL, branch_id uuid NOT NULL, cashier_id uuid NOT NULL,
+ label text NOT NULL, items jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,cashier_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_return_period ON ez_returns(workspace_id,created_at);
+CREATE INDEX IF NOT EXISTS ez_return_shift ON ez_returns(workspace_id,shift_id);
+CREATE INDEX IF NOT EXISTS ez_entry_shift ON ez_cash_entries(workspace_id,shift_id);

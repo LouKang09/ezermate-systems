@@ -1,3 +1,5 @@
+import {merchandise,allocate} from './merchandise.mjs';
+import {insights} from './insights.mjs';
 import {randomUUID} from 'node:crypto';
 
 // Each write shares the checkout lock. A return, shift close or redemption
@@ -13,12 +15,8 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
  const code=v=>str(v,48).toUpperCase();
  const note=v=>v?.trim()?str(v,250):'';
  const whole=v=>integer(v,0,100000000000);
- const itemsOf=items=>{
-   need(Array.isArray(items)&&items.length>0&&items.length<=100,'Select 1 to 100 different products');
-   const result=items.map(x=>({product:id(x.product),qty:integer(x.qty,1,9999)})).sort((a,b)=>a.product.localeCompare(b.product));
-   need(new Set(result.map(x=>x.product)).size===result.length,'Duplicate products');
-   return result;
- };
+ const merch=merchandise({need,id,str,integer,admin,color,locked,q});
+ const {itemsOf}=merch;
  async function stock(db,u,br,product,delta,kind,remarks){
    const w=u.workspace_id;
    if(delta>0)await db('INSERT INTO ez_stock(workspace_id,branch_id,product_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[w,br,product]);
@@ -49,25 +47,14 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        need(prev.cashier_id===u.id&&prev.branch_id===br,'Invalid retry',409);
        return {...prev,newSale:false};
      }
-     const sale=randomUUID(),lines=[];
-     let gross=0,cost=0;
-     for(const item of items){
-       const p=(await db(`SELECT p.*,c.name category_name FROM ez_products p JOIN ez_categories c
-        ON c.workspace_id=p.workspace_id AND c.id=p.category_id WHERE p.workspace_id=$1 AND p.id=$2 AND p.active FOR UPDATE OF p`,[w,item.product])).rows[0];
-       need(p,'Product unavailable',409);
-       if(p.track_stock)await stock(db,u,br,p.id,-item.qty,'SALE',sale);
-       gross+=Number(p.price_cents)*item.qty;
-       cost+=Number(p.cost_cents)*item.qty;
-       lines.push({p,qty:item.qty});
-     }
-     need(Number.isSafeInteger(gross)&&gross<=100000000000,'Order too large');
-     const percent=integer(b.discount??0,0,100);
-     need(percent<=u.discount_limit,'Discount exceeds your permission',403);
-     const reason=percent?str(b.reason,200):'',discount=Math.round(gross*percent/100);
+     const sale=randomUUID();
+     const {lines,gross,cost,discount,reason,deductions}=await merch.prepare(db,w,items,b,u);
+     for(const [product,n] of [...deductions].sort())await stock(db,u,br,product,-n/1000,'SALE',sale);
      const redeem=whole(b.redeem??0);
      need(!redeem||(b.member&&settings.points_rate>0&&redeem*100<=gross-discount),'Check points and ticket value',409);
      const total=gross-discount-redeem*100;
      if(b.expected!==undefined)need(total===b.expected,'Prices changed. Refresh and review the ticket.',409);
+     const tax=allocate(lines,gross,total);
      const earned=b.member?Math.floor(total*settings.points_rate/10000):0;
      if(b.member){
        const result=await db(`UPDATE ez_members SET points=points+$3-$4 WHERE workspace_id=$1 AND id=$2
@@ -80,10 +67,10 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      }
      const shift=await activeShift(db,w,u.id,br),tender=payment==='CASH'?integer(b.tender,total,100000000000):total;
      await db(`INSERT INTO ez_sales(workspace_id,id,branch_id,cashier_id,request_id,total_cents,cost_cents,payment,reference,tender_cents,
-       shift_id,member_id,earned,redeemed,discount_cents,discount_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-       [w,sale,br,u.id,request,total,cost,payment,reference,tender,shift,b.member||null,earned,redeem,discount,reason]);
-     for(const {p,qty} of lines)await db(`INSERT INTO ez_sale_items(workspace_id,sale_id,product_id,name,category_name,qty,unit_cents,cost_cents,tracked)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[w,sale,p.id,p.name,p.category_name,qty,p.price_cents,p.cost_cents,p.track_stock]);
+       shift_id,member_id,earned,redeemed,discount_cents,discount_reason,discount_id,included_tax) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+       [w,sale,br,u.id,request,total,cost,payment,reference,tender,shift,b.member||null,earned,redeem,discount,reason,b.deal||null,tax]);
+     for(const {p,qty,snapshot} of lines)await db(`INSERT INTO ez_sale_items(workspace_id,sale_id,product_id,name,category_name,qty,unit_cents,cost_cents,tracked,snapshot)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[w,sale,p.id,p.name,p.category_name,qty,p.price_cents,p.cost_cents,p.track_stock,snapshot]);
      return {id:sale,total_cents:total,tender_cents:tender,payment,newSale:true,earned};
    });
  }
@@ -103,8 +90,9 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,[w,sale,u.id,target,reason,b.restock===true]);
      need(result.rowCount,'This receipt was already refunded',409);
      if(b.restock===true){
-       const items=(await db('SELECT product_id,qty,tracked FROM ez_sale_items WHERE workspace_id=$1 AND sale_id=$2 ORDER BY product_id',[w,sale])).rows;
-       for(const item of items)if(item.tracked)await stock(db,u,s.branch_id,item.product_id,Number(item.qty),'RETURN',sale+' · '+reason);
+       const items=(await db('SELECT product_id,qty,tracked,snapshot FROM ez_sale_items WHERE workspace_id=$1 AND sale_id=$2 ORDER BY product_id',[w,sale])).rows;
+       for(const item of items)for(const part of item.tracked?[{product:item.product_id,qty:1}]:(item.snapshot?.parts||[]))
+         await stock(db,u,s.branch_id,part.product,Number((item.qty*part.qty).toFixed(3)),'RETURN',sale+' · '+reason);
      }
      if(s.member_id)await db('UPDATE ez_members SET points=points-$3+$4 WHERE workspace_id=$1 AND id=$2',[w,s.member_id,s.earned,s.redeemed]);
      return {ok:true};
@@ -114,6 +102,9 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
  async function route(u,path,method,b,query){
    const w=u.workspace_id,cashier=u.role==='CASHIER',action=method+' '+path;
    const own=cashier?u.id:null;
+   if(action==='GET /insights')return insights({q,admin,id,need,branchFor},u,query);
+   const handled=await merch.route(u,action,b);
+   if(handled!==undefined)return handled;
    if(action==='POST /checkout')return checkout(u,b);
    if(action==='POST /returns')return refund(u,b);
    if(action==='PATCH /rights'){
@@ -155,7 +146,7 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        const r=await q('UPDATE ez_members SET name=$3,code=$4,contact=$5 WHERE workspace_id=$1 AND id=$2',fields);
        need(r.rowCount,'Customer not found',404);return {ok:true};
      }
-     return (await q('INSERT INTO ez_members(workspace_id,id,name,code,contact) VALUES($1,$2,$3,$4,$5) RETURNING id,name,code,points',fields)).rows[0];
+     return (await q('INSERT INTO ez_members(workspace_id,id,name,code,contact,created_by,signup_branch) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,code,points',[...fields,u.id,u.branch_id])).rows[0];
    }
    if(action==='GET /shifts'){
      const br=await branchFor(u,query.get('branch'),true);
@@ -209,10 +200,10 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      admin(u);
      const source=await branchFor(u,b.source),dest=await branchFor(u,b.destination);
      need(source!==dest,'Choose a different destination');
-     const product=id(b.product),qty=integer(b.qty,1,1000000),request=id(b.request),reason=str(b.note,200);
+     const product=id(b.product),qty=b.qty,request=id(b.request),reason=str(b.note,200);
      return locked(w,async db=>{
-       const item=await db('SELECT id FROM ez_products WHERE workspace_id=$1 AND id=$2 AND track_stock AND active FOR UPDATE',[w,product]);
-       need(item.rowCount,'Tracked item not found',404);
+       const item=await db('SELECT details FROM ez_products WHERE workspace_id=$1 AND id=$2 AND track_stock AND active FOR UPDATE',[w,product]);
+       need(item.rowCount,'Tracked item not found',404);validateStock(qty,item.rows[0].details,0.001);
        await db(`INSERT INTO ez_stock_transfers(workspace_id,id,user_id,source,destination,product_id,qty,note)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[w,request,u.id,source,dest,product,qty,reason]);
        const label=request.slice(0,8)+' · '+reason;
@@ -224,39 +215,20 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    if(action==='GET /balances'){
      admin(u);
      return (await q(`WITH demand AS (
-        SELECT t.branch_id,i.product_id,SUM(i.qty) sold FROM ez_sales t
+        SELECT t.branch_id,COALESCE((part->>'product')::uuid,i.product_id) product_id,
+          SUM(i.qty*COALESCE((part->>'qty')::numeric,1)) sold FROM ez_sales t
         JOIN ez_sale_items i ON i.workspace_id=t.workspace_id AND i.sale_id=t.id
+        LEFT JOIN LATERAL jsonb_array_elements(i.snapshot->'parts') part ON true
         LEFT JOIN ez_returns r ON r.workspace_id=t.workspace_id AND r.sale_id=t.id
         WHERE t.workspace_id=$1 AND t.created_at>=now()-interval '28 days' AND r.sale_id IS NULL
-        GROUP BY t.branch_id,i.product_id
+        GROUP BY 1,2
       )
-      SELECT b.id branch_id,b.name branch,p.id,p.sku,p.name,COALESCE(s.qty,0) stock,COALESCE(d.sold,0) sold,
+      SELECT b.id branch_id,b.name branch,p.id,p.sku,p.name,COALESCE(p.details->>'unit','each') AS unit,COALESCE(s.qty,0) stock,COALESCE(d.sold,0) sold,
       COALESCE(s.low_threshold,0) low_threshold,p.cost_cents FROM ez_products p
       JOIN ez_branches b ON b.workspace_id=p.workspace_id AND b.active
       LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.branch_id=b.id AND s.product_id=p.id
       LEFT JOIN demand d ON d.branch_id=b.id AND d.product_id=p.id
       WHERE p.workspace_id=$1 AND p.track_stock AND p.active ORDER BY b.name,p.name`,[w])).rows;
-   }
-   if(action==='POST /products'||action==='PATCH /products'){
-     admin(u);
-     const key=method==='POST'?randomUUID():id(b.id);
-     const extras=Array.isArray(b.extras)?[...new Set(b.extras.map(id))]:[];
-     need(!extras.includes(key)&&extras.length<=30,'Select up to 30 other products as add-ons');
-     if(extras.length){
-       const valid=await q('SELECT id FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,extras]);
-       need(valid.rowCount===extras.length,'Invalid add-on');
-     }
-     const values=[w,key,id(b.category),str(b.name),str(b.sku,80),integer(b.price),integer(b.cost),b.track===true,color(b.color),b.active!==false,
-        b.group?.trim()?str(b.group,80):'',extras];
-     if(method==='POST')await q(`INSERT INTO ez_products(workspace_id,id,category_id,name,sku,price_cents,cost_cents,track_stock,color,active,variant_group,extras)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,values);
-     else {
-       const result=await q(`UPDATE ez_products SET category_id=$3,name=$4,sku=$5,price_cents=$6,cost_cents=$7,track_stock=$8,
-         color=$9,active=$10,variant_group=COALESCE($11,variant_group),extras=COALESCE($12,extras) WHERE workspace_id=$1 AND id=$2`,
-         [...values.slice(0,10),b.group===undefined?null:values[10],b.extras===undefined?null:extras]);
-       need(result.rowCount,'Product not found',404);
-     }
-     return {ok:true};
    }
    if(action==='GET /reports')return reports(u,query);
  }
@@ -288,16 +260,16 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        COALESCE(SUM(redeemed*100) FILTER(WHERE sign=1),0) rewards,
        COALESCE(SUM(total_cents) FILTER(WHERE sign=-1),0) refunds,
        SUM(total_cents*sign) amount,COALESCE(SUM(total_cents) FILTER(WHERE sign=1),0) collected,
-       SUM(CASE WHEN recover THEN cost_cents*sign ELSE 0 END) cost
+       SUM(included_tax*sign) tax, SUM(CASE WHEN recover THEN cost_cents*sign ELSE 0 END) cost
      FROM expanded e CROSS JOIN LATERAL (VALUES
        ('totals','',''),('daily',sale_day,sale_day),('hourly',sale_hour,sale_hour),('branches',branch_name,branch_id::text),
        ('payments',payment,payment),('staff',cashier,cashier_id::text)) AS dim(kind,label,key)
      GROUP BY dim.kind,dim.label,dim.key
    ), products AS (
      SELECT i.product_id,i.name,i.category_name,SUM(i.qty*sign) units,
-       SUM(i.qty*i.unit_cents*sign) amount,
-       COALESCE(SUM(i.qty*i.unit_cents) FILTER(WHERE sign=1),0) collected,
-       SUM(CASE WHEN recover THEN i.qty*i.cost_cents*sign ELSE 0 END) cost
+       SUM(COALESCE((i.snapshot->>'amount')::bigint,i.qty*i.unit_cents)*sign) amount,
+       COALESCE(SUM(COALESCE((i.snapshot->>'amount')::bigint,i.qty*i.unit_cents)) FILTER(WHERE sign=1),0) collected,
+       SUM(CASE WHEN recover THEN COALESCE((i.snapshot->>'cost')::bigint,i.qty*i.cost_cents)*sign ELSE 0 END) cost
      FROM events e JOIN ez_sale_items i ON i.workspace_id=e.workspace_id AND i.sale_id=e.id
      GROUP BY i.product_id,i.name,i.category_name
    ) SELECT
@@ -309,7 +281,7 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      (SELECT COALESCE(sum(s.amount_cents),0) FROM ez_expenses s WHERE ${scope} AND ${period('s.created_at')}) expenses`,args);
    const {buckets=[],items=[],previous,expenses}=summary.rows[0];
    const groups=k=>(buckets||[]).filter(x=>x.kind===k);
-   const totals=groups('totals')[0]||{orders:0,gross:0,discounts:0,rewards:0,refunds:0,amount:0,cost:0,collected:0};
+   const totals=groups('totals')[0]||{tax:0,orders:0,gross:0,discounts:0,rewards:0,refunds:0,amount:0,cost:0,collected:0};
    const cats=new Map();
    for(const p of items||[]){
      const row=cats.get(p.category_name)||{category_name:p.category_name,amount:0,collected:0,units:0};
@@ -320,5 +292,9 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    return {...totals,previous,revenue:totals.amount,expenses,items:items||[],categories:[...cats.values()],daily:by('daily','day'),
      hourly:by('hourly','hour'),branches:by('branches','branch_name'),payments:by('payments','payment'),staff:groups('staff')};
  }
- return route;
+ function validateStock(n,d,min){
+   need(Number.isFinite(n)&&n>=min&&n<=1000000&&n===Number(n.toFixed(!d.unit||d.unit==='each'?0:3)),'Use whole pieces or up to three decimals for measured stock');
+   return n;
+ }
+ return Object.assign(route,{rules:merch.rules,validateStock});
 }

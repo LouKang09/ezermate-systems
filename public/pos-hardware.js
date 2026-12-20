@@ -47,13 +47,15 @@ function format(r,width,raw=false){
   line('Cashier: '+r.cashier);rule();
   for(const item of r.items){
     line(item.name);
-    pair(item.qty+' x '+currency(item.unit_cents),currency(Number(item.qty)*Number(item.unit_cents)));
+    for(const option of item.options||[])line('  + '+option);
+    pair(Number(item.qty)+(item.unit&&item.unit!=='each'?' '+item.unit:'')+' x '+currency(item.unit_cents),currency(item.amount??Number(item.qty)*Number(item.unit_cents)));
   }
   rule();
   if(r.returned_at)line('*** REFUNDED ***',true);
   if(Number(r.discount_cents))pair('Discount','-'+currency(r.discount_cents));
   if(Number(r.redeemed))pair('Points used','-'+currency(r.redeemed*100));
   if(Number(r.earned))pair('Points earned',String(r.earned));
+  if(Number(r.included_tax))pair('Included tax',currency(r.included_tax));
   pair('TOTAL',currency(r.total_cents));pair('Payment',r.payment);
   if(r.payment==='CASH'){
     pair('Tender',currency(r.tender_cents));

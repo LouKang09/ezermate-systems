@@ -165,3 +165,34 @@ CREATE TABLE IF NOT EXISTS ez_held (
 CREATE INDEX IF NOT EXISTS ez_return_period ON ez_returns(workspace_id,created_at);
 CREATE INDEX IF NOT EXISTS ez_return_shift ON ez_returns(workspace_id,shift_id);
 CREATE INDEX IF NOT EXISTS ez_entry_shift ON ez_cash_entries(workspace_id,shift_id);
+
+-- Measured items keep existing whole quantities exactly. Widen once on upgrade.
+DO $$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['ez_stock','ez_movements','ez_stock_transfers','ez_sale_items'] LOOP
+  IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+    AND table_name=t AND column_name IN ('qty','delta') AND data_type='bigint') THEN
+   IF t='ez_stock' THEN
+    ALTER TABLE ez_stock ALTER COLUMN qty TYPE numeric(24,3), ALTER COLUMN low_threshold TYPE numeric(24,3);
+   ELSIF t='ez_movements' THEN
+    ALTER TABLE ez_movements ALTER COLUMN delta TYPE numeric(24,3), ALTER COLUMN balance TYPE numeric(24,3);
+   ELSE
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN qty TYPE numeric(24,3)',t);
+   END IF;
+  END IF;
+ END LOOP;
+END $$;
+ALTER TABLE ez_products ADD COLUMN IF NOT EXISTS details jsonb NOT NULL DEFAULT '{}';
+CREATE UNIQUE INDEX IF NOT EXISTS ez_barcode ON ez_products(workspace_id,(details->>'barcode')) WHERE details->>'barcode'<>'';
+ALTER TABLE ez_sale_items ADD COLUMN IF NOT EXISTS snapshot jsonb;
+ALTER TABLE ez_members ADD COLUMN IF NOT EXISTS created_by uuid;
+ALTER TABLE ez_members ADD COLUMN IF NOT EXISTS signup_branch uuid;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS discount_id uuid;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS included_tax bigint NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS ez_rules (
+ workspace_id uuid NOT NULL REFERENCES ez_workspaces(id), id uuid NOT NULL, kind text NOT NULL CHECK(kind IN ('modifier','discount')),
+ name text NOT NULL, active boolean NOT NULL DEFAULT true, settings jsonb NOT NULL, revision integer NOT NULL DEFAULT 1,
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,kind,name)
+);
+CREATE INDEX IF NOT EXISTS ez_sale_date ON ez_sales(workspace_id,created_at);

@@ -1,0 +1,184 @@
+import {randomUUID} from 'node:crypto';
+
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(new Date());
+export function merchandise({need,id,str,integer,admin,color,locked,q}){
+ const text=(v,n)=>typeof v==='string'&&v.trim()?str(v,n):'';
+ const quantity=(v,each=false)=>{
+   need(Number.isFinite(v)&&v>0&&v<=9999&&v===Number(v.toFixed(each?0:3)),'Check quantity and unit');
+   return v;
+ };
+ const list=(a,n)=>{need(Array.isArray(a)&&a.length<=n,'Check number of entries');return a};
+ const ids=(a,n)=>[...new Set(list(a||[],n).map(id))];
+ const date=v=>{
+   if(!v)return '';
+   need(/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v,'Invalid date');
+   return v;
+ };
+ function settings(b){
+   if(b.kind==='modifier'){
+     const options=list(b.options,30).map(o=>({name:str(o.name,60),price:integer(o.price),cost:integer(o.cost??0)}));
+     need(options.length&&new Set(options.map(x=>x.name.toLowerCase())).size===options.length,'Add distinct options');
+     return {options,required:b.required===true,multiple:b.multiple===true};
+   }
+   need(b.kind==='discount'&&['percent','fixed'].includes(b.type),'Check discount type');
+   const start=date(b.start),end=date(b.end);
+   need(!start||!end||end>=start,'End date precedes start');
+   return {type:b.type,value:integer(b.value,1,b.type==='percent'?100:100000000),minimum:integer(b.minimum??0),start,end};
+ }
+ async function save(db,w,b,edit){
+   const key=edit?id(b.id):randomUUID(),sku=str(b.sku,80),name=str(b.name);
+   const old=edit?(await db('SELECT * FROM ez_products WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[w,key])).rows[0]:null;
+   need(!edit||old,'Product not found',404);
+   const d=b.details??old?.details??{},unit=d.unit||'each',barcode=text(d.barcode,80);
+   need(['each','kg','g','L','ml','m'].includes(unit),'Invalid unit');
+   const photo=d.photo||'';
+   need(typeof photo==='string'&&photo.length<=48000&&(!photo||/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(photo)),'Use a smaller product photo');
+   const extras=ids(b.extras??old?.extras,30),modifiers=ids(d.modifiers,15);
+   const recipe=list(d.recipe||[],30).map(o=>({product:id(o.product),qty:quantity(o.qty)}));
+   need(!recipe.length||(!b.track&&unit==='each'&&new Set(recipe.map(o=>o.product)).size===recipe.length),'Bundles use individual components and sell by piece');
+   const refs=[...new Set([...extras,...recipe.map(o=>o.product)])];
+   need(!refs.includes(key),'An item cannot include itself');
+   if(refs.length){
+     const rows=(await db('SELECT id,track_stock,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,refs])).rows;
+     need(rows.length===refs.length,'Invalid add-on');
+     for(const part of recipe){
+       const p=rows.find(x=>x.id===part.product);
+       need(p.track_stock,'Components must track stock');
+       quantity(part.qty,(p.details.unit||'each')==='each');
+     }
+   }
+   if(modifiers.length)need((await db("SELECT id FROM ez_rules WHERE workspace_id=$1 AND kind='modifier' AND id=ANY($2::uuid[])",[w,modifiers])).rowCount===modifiers.length,'Unknown modifier');
+   if(old){
+     const changedUnit=(old.details.unit||'each')!==unit;
+     if(changedUnit)need(!(await db('SELECT 1 FROM ez_stock WHERE workspace_id=$1 AND product_id=$2 AND qty<>0',[w,key])).rowCount,'Clear on-hand stock before changing units');
+     if(changedUnit||!b.track)need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND details->'recipe' @> $2::jsonb",[w,JSON.stringify([{product:key}])])).rowCount,'Update bundles using this component first');
+   }
+   const taxName=text(d.taxName,50),rate=integer(d.rate??0,0,10000);
+   need(!rate||taxName,'Enter a tax label');
+   const details={description:text(d.description,600),unit,barcode,variable:d.variable===true,recipe,modifiers,
+    photo,shape:['circle','square','diamond','hexagon'].includes(d.shape)?d.shape:'square',rate,taxName};
+   need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND id<>$2 AND (sku=$3 OR details->>'barcode'=$3 OR ($4<>'' AND (sku=$4 OR details->>'barcode'=$4)))",[w,key,sku,barcode])).rowCount,'SKU or barcode already used by another item',409);
+   const v=[w,key,id(b.category),name,sku,integer(b.price),integer(b.cost),b.track===true,color(b.color),b.active!==false,
+    text(b.group??old?.variant_group,80),extras,details];
+   if(edit)await db(`UPDATE ez_products SET category_id=$3,name=$4,sku=$5,price_cents=$6,cost_cents=$7,track_stock=$8,
+    color=$9,active=$10,variant_group=$11,extras=$12,details=$13 WHERE workspace_id=$1 AND id=$2`,v);
+   else await db(`INSERT INTO ez_products(workspace_id,id,category_id,name,sku,price_cents,cost_cents,track_stock,color,active,variant_group,extras,details)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,v);
+   return {ok:true,id:key};
+ }
+ async function route(u,action,b){
+   const w=u.workspace_id;
+   if(!['POST /products','PATCH /products','POST /products/import','PATCH /products/bulk','POST /rules','PATCH /rules'].includes(action))return;
+   admin(u);
+   return locked(w,async db=>{
+     if(action.endsWith('/rules')){
+       const opts=settings(b),key=action==='POST /rules'?randomUUID():id(b.id);
+       const v=[w,key,b.kind,str(b.name,80),b.active!==false,opts];
+       if(action==='POST /rules')await db('INSERT INTO ez_rules(workspace_id,id,kind,name,active,settings) VALUES($1,$2,$3,$4,$5,$6)',v);
+       else need((await db('UPDATE ez_rules SET name=$4,active=$5,settings=$6,revision=revision+1 WHERE workspace_id=$1 AND id=$2 AND kind=$3 AND revision=$7',[...v,integer(b.revision,1)])).rowCount,'This entry changed. Reload and try again.',409);
+       return {ok:true,id:key};
+     }
+     if(action==='PATCH /products/bulk'){
+       const keys=ids(b.ids,500);
+       need(keys.length&& (b.category||typeof b.active==='boolean'),'Choose items and an action');
+       const r=await db('UPDATE ez_products SET category_id=COALESCE($3,category_id),active=COALESCE($4,active) WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,keys,b.category?id(b.category):null,typeof b.active==='boolean'?b.active:null]);
+       need(r.rowCount===keys.length,'Check selected items',404);return {ok:true};
+     }
+     if(action==='POST /products/import'){
+       const rows=list(b.rows,150);need(rows.length,'No items');
+       for(const [i,row] of rows.entries())try{await save(db,w,row,false)}
+       catch(e){if(e.status)e.message='Row '+(i+1)+' · '+e.message;throw e}
+       return {ok:true,count:rows.length};
+     }
+     return save(db,w,b,action==='PATCH /products');
+   });
+ }
+ async function rules(w,cashier){
+   const rows=(await q('SELECT id,name,kind,settings,active,revision FROM ez_rules WHERE workspace_id=$1 ORDER BY name',[w])).rows;
+   if(cashier)for(const r of rows)for(const o of r.settings.options||[])delete o.cost;
+   return rows;
+ }
+ function itemsOf(items){
+   need(list(items,100).length,'Choose at least one item');
+   return items.map(x=>({product:id(x.product),qty:quantity(x.qty),...(x.price!=null?{price:integer(x.price)}:{}),
+    choices:list(x.choices||[],100).map(o=>({id:id(o.id),revision:integer(o.revision,1),index:integer(o.index,0,29)}))}))
+    .sort((a,b)=>a.product.localeCompare(b.product));
+ }
+ async function prepare(db,w,items,b,u){
+   const products=(await db(`SELECT p.*,c.name category_name FROM ez_products p JOIN ez_categories c
+      ON c.workspace_id=p.workspace_id AND c.id=p.category_id WHERE p.workspace_id=$1 AND p.id=ANY($2::uuid[]) AND p.active ORDER BY p.id FOR UPDATE OF p`,[w,items.map(i=>i.product)])).rows;
+   const rules=(await db('SELECT * FROM ez_rules WHERE workspace_id=$1 AND active',[w])).rows;
+   const lines=new Map(),deductions=new Map();
+   let gross=0,cost=0;
+   for(const i of items){
+     const p=products.find(x=>x.id===i.product);
+     need(p,'Product unavailable',409);
+     const d=p.details,unit=d.unit||'each',qty=quantity(i.qty,unit==='each');
+     const price=d.variable?integer(i.price,1):Number(p.price_cents);
+     const mods=[];
+     let c=Number(p.cost_cents);
+     const parts=d.recipe||[];
+     if(parts.length){
+       c=0;
+       const rows=(await db('SELECT id,cost_cents FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND track_stock AND active',[w,parts.map(x=>x.product)])).rows;
+       need(rows.length===parts.length,'A component is unavailable',409);
+       for(const part of parts)c+=part.qty*Number(rows.find(x=>x.id===part.product).cost_cents);
+       c=Math.round(c);
+     }
+     for(const key of d.modifiers||[]){
+       const g=rules.find(x=>x.id===key&&x.kind==='modifier');
+       if(!g)continue;
+       const chosen=i.choices.filter(o=>o.id===key);
+       need(!g.settings.required||chosen.length,'Choose '+g.name,409);
+       need((g.settings.multiple||chosen.length<=1)&&new Set(chosen.map(o=>o.index)).size===chosen.length,'Check modifier selection');
+       for(const o of chosen){
+         const opt=g.settings.options[o.index];
+         need(opt&&o.revision===g.revision,'Options changed. Reload the item.',409);
+         mods.push({group:g.name,...opt});
+       }
+     }
+     need(mods.length===i.choices.length,'Check selected modifiers',409);
+     const unitPrice=price+mods.reduce((s,o)=>s+o.price,0),unitCost=c+mods.reduce((s,o)=>s+o.cost,0);
+     const amount=Math.round(unitPrice*Math.round(qty*1000)/1000),lineCost=Math.round(unitCost*Math.round(qty*1000)/1000);
+     gross+=amount;cost+=lineCost;
+     const line=lines.get(p.id)||{p,qty:0,snapshot:{sku:p.sku,unit,rate:d.rate||0,taxName:d.taxName||'',amount:0,cost:0,parts,entries:[]}};
+     line.qty=Number((line.qty+qty).toFixed(3));need(line.qty<=9999,'Item quantity too large');
+     line.snapshot.amount+=amount;line.snapshot.cost+=lineCost;
+     line.snapshot.entries.push({qty,unitPrice,amount,mods});
+     lines.set(p.id,line);
+     for(const part of p.track_stock?[{product:p.id,qty:1}]:parts){
+       const n=(deductions.get(part.product)||0)+Math.round(qty*part.qty*1000);
+       deductions.set(part.product,n);
+     }
+   }
+   need(Number.isSafeInteger(gross)&&gross<=100000000000&&Number.isSafeInteger(cost),'Order too large');
+   let percent=integer(b.discount??0,0,100),reason=percent?str(b.reason,200):'',discount=Math.round(gross*percent/100);
+   if(b.deal){
+     const rule=rules.find(x=>x.kind==='discount'&&x.id===id(b.deal));
+     need(rule&&rule.revision===b.revision,'Discount changed or unavailable',409);
+     const {minimum,start,end,value,type}=rule.settings,t=today();
+     need(gross>=minimum&&(!start||t>=start)&&(!end||t<=end),'Ticket does not qualify for this discount',409);
+     reason=rule.name;percent=type==='percent'?value:0;
+     discount=percent?Math.round(gross*percent/100):value;
+   }
+   need(percent<=u.discount_limit&&(percent||discount*100<=gross*u.discount_limit),'Discount exceeds your permission',403);
+   return {lines:[...lines.values()],gross,cost,discount,reason,deductions};
+ }
+ return {route,rules,itemsOf,prepare};
+}
+
+// Allocate each cent exactly, using a cumulative share to avoid rounding drift.
+export function allocate(lines,gross,total){
+ let running=0,allocated=0,tax=0;
+ for(const {snapshot:s} of lines){
+   running+=s.amount;
+   const next=gross?Number((BigInt(running)*BigInt(total)+BigInt(Math.floor(gross/2)))/BigInt(gross)):0;
+   s.net=next-allocated;allocated=next;
+   s.tax=Math.round(s.net*s.rate/(10000+s.rate));tax+=s.tax;
+ }
+ return tax;
+}
+export function receiptLines(rows){
+ return rows.flatMap(i=>i.snapshot?i.snapshot.entries.map(e=>({name:i.name,qty:e.qty,unit_cents:e.unitPrice,unit:i.snapshot.unit,amount:e.amount,
+  options:e.mods.map(o=>o.group+' · '+o.name)})):[i]);
+}

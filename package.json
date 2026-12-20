@@ -5,7 +5,7 @@
   "description": "EzerMate Systems — POS and business technology",
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check public/app.js && node --check pos.mjs && node --check public/pos-app.js && node --check public/pos-ui.js"
+    "check": "node --check public/storefront.js && node --check server.mjs && node --check public/app.js && node --check pos.mjs && node --check public/pos-app.js && node --check public/pos-ui.js"
   },
   "engines": {
     "node": ">=22"

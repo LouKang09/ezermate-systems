@@ -71,3 +71,32 @@ CREATE INDEX IF NOT EXISTS ez_subscription_payments_date ON ez_subscription_paym
 
 -- Per-business branding; no existing account is overwritten.
 ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS appearance jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+-- Prospective customers have no POS workspace. Only platform staff can read these.
+CREATE TABLE IF NOT EXISTS ez_inquiries (
+ id uuid PRIMARY KEY,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ name text NOT NULL, business text NOT NULL, email text NOT NULL,
+ service text NOT NULL, message text NOT NULL,
+ status text NOT NULL DEFAULT 'New' CHECK (status IN ('New','Contacted','Quoted','Won','Closed'))
+);
+CREATE INDEX IF NOT EXISTS ez_inquiries_received ON ez_inquiries(created_at DESC);
+
+-- Public offer is independent of customer quotes and paid subscriptions.
+CREATE TABLE IF NOT EXISTS ez_pos_offer (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+ monthly_cents bigint CHECK (monthly_cents BETWEEN 1 AND 1000000000),
+ details text NOT NULL DEFAULT '',
+ revision integer NOT NULL DEFAULT 0,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO ez_pos_offer(singleton) VALUES(true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS ez_inquiry_quotes (
+ inquiry_id uuid NOT NULL REFERENCES ez_inquiries(id),
+ revision integer NOT NULL,
+ monthly_cents bigint NOT NULL CHECK (monthly_cents BETWEEN 1 AND 1000000000),
+ setup_cents bigint NOT NULL CHECK (setup_cents BETWEEN 0 AND 1000000000),
+ details text NOT NULL, valid_until date NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(inquiry_id,revision)
+);

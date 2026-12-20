@@ -2,9 +2,22 @@
 
 POS and business technology website for ezermatesystems.com.
 
-Run with Node.js 22+: `npm start`. No dependencies or build step. The server listens on PORT (default 3000). JavaScript checks: `npm run check`. Railway uses the Dockerfile and /health endpoint.
+Use Node.js 22 or later. Run `npm install`, copy the Lucide file as described below and run `npm start`. The server listens on PORT (default 3000). JavaScript checks: `npm run check`. Railway uses the Dockerfile and /health endpoint.
 
-The POS playground uses sample products and processes no real orders or payments. The contact form opens an email draft to inquiries@ezermatesystems.com; no form data is stored by this website. Mailbox provisioning is separate.
+The POS playground uses sample products and processes no real orders or payments. The website form saves inquiries to the platform inbox and attempts a notification through Resend. A stored lead is accepted even if email is unavailable. If storage fails, email delivery alone can still succeed. The API returns the latest 1,000 inquiries to authenticated platform administrators. Check the inbox as well as the configured recipient mailbox.
+
+## Sales and quotations
+
+- In Admin Control, open Sales Inquiries and select Website pricing. Publish a positive monthly amount and its scope, or clear the amount for quote-only pricing. Both fields are public. Browser refresh fetches the latest offer.
+- Open a website inquiry to set a private fee, setup cost, scope and validity date. Saving creates a numbered revision and marks the lead Quoted. Copy or print the quotation to share it manually. Previous revisions stay private. Won and Closed inquiries must be reopened for editing.
+- A quote never changes access or bills a customer. Trial applications appear in New Account Applications. After manual identity confirmation and approval, manage the subscription in Account Directory. Choose TRIAL with blank expiry for 30 days. Confirm payments separately and enter the agreed fee and paid expiry when activating.
+- Owners can open the Dashboard for setup steps, download filtered sales summaries and contact sales for renewal.
+
+## Local regression checks
+
+Start a disposable local PostgreSQL database, set POS_DATABASE_URL to that database, set POS_PUBLIC_ORIGIN to your local HTTP localhost origin with port, and set a test POS_PLATFORM_ADMIN_KEY. Run the server and execute `node tests/commercial.mjs` with the same environment. The test creates sample businesses, users and orders. Use a fresh test database on each run.
+
+Demo illustrations use Microsoft Fluent Emoji (MIT, public/items/LICENSE.txt). The storefront uses DM Sans (OFL, public/dm-sans-license.txt).
 
 Responsive desktop, tablet and mobile layouts; keyboard navigation; reduced-motion support.
 

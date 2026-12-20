@@ -2,6 +2,7 @@ import pg from 'pg';
 import {randomUUID,randomBytes,scryptSync,timingSafeEqual,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 const pool=process.env.POS_DATABASE_URL?new pg.Pool({connectionString:process.env.POS_DATABASE_URL,max:10}):null;
+pool?.on('error', err=>console.error('Idle database connection error:',err.code||err.name));
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&timingSafeEqual(Buffer.from(hash(a),'hex'),Buffer.from(hash(b),'hex'));
 const token=()=>randomBytes(32).toString('hex');
@@ -21,6 +22,12 @@ async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');co
 let ready=false;
 export async function initPos(){if(!pool)return;await q(await readFile(new URL('./pos-schema.sql',import.meta.url),'utf8'));ready=true}
 export const posReady=()=>ready;
+export async function recordInquiry({name,business,email,service,message}){
+ if(!ready)return false;
+ await q('INSERT INTO ez_inquiries(id,name,business,email,service,message) VALUES($1,$2,$3,$4,$5,$6)',
+   [randomUUID(),name,business,email,service,message]);
+ return true;
+}
 function send(res,status,data,cookie){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end(JSON.stringify(data))}
 function cookie(name,v,age=43200){return name+'='+v+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age}
 function getCookie(req,name){return (req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1)||''}
@@ -35,10 +42,57 @@ async function branchFor(u,value,allowAll=false,query=q){if(u.role==='CASHIER'){
 async function scoped(req,res,path){
  const method=req.method;if(!['GET','POST','PATCH'].includes(method))throw error(405,'Method not allowed');if(method!=='GET')origin(req);
  const b=method==='GET'?{}:await body(req),url=new URL(req.url,'http://localhost'),query=url.searchParams;
- if(path==='/register'&&method==='POST'){limit(req,'register');const e=email(b.email),name=str(b.name),business=str(b.business),password=pw(pass(b.password)),w=randomUUID(),u=randomUUID();const phone=b.phone?str(b.phone,32):null;need(!phone||/^[+0-9 ()-]{7,32}$/.test(phone),'Invalid phone number');await tx(async query=>{await query('INSERT INTO ez_workspaces(id,name,owner_email,owner_phone) VALUES($1,$2,$3,$4)',[w,business,e,phone]);await query("INSERT INTO ez_users(id,workspace_id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5,'OWNER')",[u,w,e,name,password])});return send(res,201,{message:'Account submitted for platform approval. No business records have been created.'})}
+ if(path==='/offer'&&method==='GET'){
+   const result=await q('SELECT monthly_cents,details,revision FROM ez_pos_offer WHERE singleton');
+   return send(res,200,result.rows[0]);
+ }
+ if(path==='/register'&&method==='POST'){limit(req,'register');const e=email(b.email),name=str(b.name),business=str(b.business),password=pw(pass(b.password)),w=randomUUID(),u=randomUUID();const phone=b.phone?str(b.phone,32):null;need(!phone||/^[+0-9 ()-]{7,32}$/.test(phone),'Invalid phone number');await tx(async query=>{await query('INSERT INTO ez_workspaces(id,name,owner_email,owner_phone,requested_plan) VALUES($1,$2,$3,$4,$5)',[w,business,e,phone,b.trial===true?'30-day trial':null]);await query("INSERT INTO ez_users(id,workspace_id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5,'OWNER')",[u,w,e,name,password])});return send(res,201,{message:'Account submitted for platform approval. No business records have been created.'})}
  if(path==='/login'&&method==='POST'){limit(req,'login');const e=email(b.email);need(typeof b.password==='string'&&b.password.length<=128,'Invalid credentials',401);const r=await q('SELECT id,password_hash,active FROM ez_users WHERE email=$1',[e]);const u=r.rows[0];const ok=verify(b.password,u?.password_hash||'00000000000000000000000000000000:'+ '0'.repeat(128));need(u?.active&&ok,'Invalid credentials',401);const t=token();await q("INSERT INTO ez_sessions VALUES($1,$2,now()+interval '12 hours')",[hash(t),u.id]);return send(res,200,{ok:true},cookie('ez_pos_session',t))}
  if(path==='/platform/login'&&method==='POST'){limit(req,'platform');const k=process.env.POS_PLATFORM_ADMIN_KEY;need(k&&k.length>=8,'Configure a platform administrator key of at least 8 characters in Railway',503);need(typeof b.key==='string'&&b.key.length>=8&&equal(k,b.key),'Invalid administrator key',401);const t=token();await q("INSERT INTO ez_platform_sessions VALUES($1,now()+interval '4 hours',$2)",[hash(t),hash(k)]);return send(res,200,{ok:true},cookie('ez_platform_session',t,14400))}
  if(path.startsWith('/platform/')){await platform(req);if(path==='/platform/logout'&&method==='POST'){await q('DELETE FROM ez_platform_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_platform_session'))]);return send(res,200,{ok:true},cookie('ez_platform_session','',0))}
+ if(path==='/platform/offer'&&method==='PATCH'){
+   const monthly=b.monthly===null?null:integer(b.monthly,1,1000000000);
+   const details=b.details?str(b.details,400):'';
+   need(monthly===null||details,'Describe what is included in this rate');
+   const r=await q(`UPDATE ez_pos_offer SET monthly_cents=$1,details=$2,revision=revision+1,updated_at=now()
+     WHERE singleton AND revision=$3 RETURNING revision`,[monthly,details,integer(b.revision)]);
+   need(r.rowCount,'The website offer has changed. Refresh and review the latest amount.',409);
+   return send(res,200,{ok:true});
+ }
+ if(path==='/platform/quotes'&&method==='GET'){
+   const r=await q(`SELECT revision,monthly_cents,setup_cents,details,to_char(valid_until,'YYYY-MM-DD') AS valid_until,created_at
+     FROM ez_inquiry_quotes WHERE inquiry_id=$1 ORDER BY revision DESC`,[id(query.get('id'))]);
+   return send(res,200,r.rows);
+ }
+ if(path==='/platform/quotes'&&method==='POST'){
+   const inquiry=id(b.id),monthly=integer(b.monthly,1,1000000000),setup=integer(b.setup,0,1000000000);
+   const details=str(b.details,1600),expiry=str(b.validUntil,10),revision=integer(b.revision);
+   const iso=new Date(expiry+'T00:00:00Z');
+   need(/^\d{4}-\d\d-\d\d$/.test(expiry)&&Number.isFinite(+iso)&&iso.toISOString().slice(0,10)===expiry,'Invalid date');
+   await tx(async query=>{
+     const lead=await query("SELECT status,($2::date >= (now() AT TIME ZONE 'Asia/Manila')::date) AS valid FROM ez_inquiries WHERE id=$1 FOR UPDATE",[inquiry,expiry]);
+     need(lead.rowCount,'Inquiry not found',404);
+     need(lead.rows[0].valid,'Please select today or a future date');
+     need(lead.rows[0].status===b.previous,'Status changed. Refresh and check this inquiry.',409);
+     need(!['Won','Closed'].includes(b.previous),'Reopen this inquiry before revising the quote');
+     const latest=await query('SELECT COALESCE(MAX(revision),0) AS version FROM ez_inquiry_quotes WHERE inquiry_id=$1',[inquiry]);
+     need(latest.rows[0].version===revision,'A newer quotation exists. Reopen the inquiry.',409);
+     await query(`INSERT INTO ez_inquiry_quotes(inquiry_id,revision,monthly_cents,setup_cents,details,valid_until)
+       VALUES($1,$2,$3,$4,$5,$6)`,[inquiry,revision+1,monthly,setup,details,expiry]);
+     await query("UPDATE ez_inquiries SET status='Quoted' WHERE id=$1",[inquiry]);
+   });
+   return send(res,201,{ok:true});
+ }
+ if(path==='/platform/inquiries'&&method==='GET'){
+   const rows=await q('SELECT id,created_at,name,business,email,service,message,status FROM ez_inquiries ORDER BY created_at DESC LIMIT 1000');
+   return send(res,200,rows.rows);
+ }
+ if(path==='/platform/inquiries'&&method==='PATCH'){
+   need(['New','Contacted','Quoted','Won','Closed'].includes(b.status),'Invalid inquiry status');
+   const result=await q('UPDATE ez_inquiries SET status=$2 WHERE id=$1 AND status=$3',[id(b.id),b.status,str(b.previous)]);
+   need(result.rowCount,'Inquiry changed. Refresh before updating.',409);
+   return send(res,200,{ok:true});
+ }
  if(path==='/platform/accounts'&&method==='GET'){
  const rows=(await q(`SELECT w.*,u.name AS owner_name,u.active AS owner_active,
  (SELECT count(*) FROM ez_branches b WHERE b.workspace_id=w.id AND b.active) AS branches,
@@ -124,6 +178,15 @@ async function scoped(req,res,path){
   return send(res,200,updated.rows[0].appearance);
  }
 
+ if(path==='/setup'&&method==='GET'){
+   admin(u);
+   const r=await q(`SELECT b.id,
+     EXISTS(SELECT FROM ez_users u WHERE u.workspace_id=b.workspace_id AND u.branch_id=b.id AND u.role='CASHIER' AND u.active) AS cashier,
+     EXISTS(SELECT FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=b.id
+       WHERE p.workspace_id=b.workspace_id AND p.active AND (NOT p.track_stock OR s.qty>0)) AS sellable
+     FROM ez_branches b WHERE b.workspace_id=$1 AND b.active ORDER BY b.name`,[w]);
+   return send(res,200,r.rows);
+ }
  if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0) AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows})}
  if(path==='/branches'&&method==='POST'){admin(u);await q('INSERT INTO ez_branches(workspace_id,id,name,address) VALUES($1,$2,$3,$4)',[w,randomUUID(),str(b.name),typeof b.address==='string'?b.address.slice(0,250):'']);return send(res,201,{ok:true})}
  if(path==='/categories'&&['POST','PATCH'].includes(method)){admin(u);if(method==='POST')await q('INSERT INTO ez_categories(workspace_id,id,name,color) VALUES($1,$2,$3,$4)',[w,randomUUID(),str(b.name),color(b.color)]);else {const r=await q('UPDATE ez_categories SET name=$3,color=$4 WHERE workspace_id=$1 AND id=$2',[w,id(b.id),str(b.name),color(b.color)]);need(r.rowCount,'Not found',404)}return send(res,200,{ok:true})}

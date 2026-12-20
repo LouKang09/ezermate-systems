@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { initPos, handlePos, posReady } from './pos.mjs';
+import { initPos, handlePos, posReady, recordInquiry } from './pos.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -8,7 +8,7 @@ const root = resolve('public');
 const dataDir = process.env.DATA_DIR || '/data';
 const visitorFile = resolve(dataDir, 'visitors.json');
 const mime = {
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.ico': 'image/x-icon',
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
@@ -169,7 +169,17 @@ async function handleContact(req, res) {
   if (!name || !business || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !allowedServices.has(service)) {
     return json(res, 400, { ok: false, message: 'Please provide your name, business, a valid email, and a service.' });
   }
+  let saved = false;
+  if (fields.saveInquiry === true) {
+    try {
+      saved = await recordInquiry({ name, business, email, service, message });
+    } catch (err) {
+      console.error('Inquiry storage failed:', err.code || err.name);
+    }
+  }
+  // Once saved the lead is actionable in Admin Control even without email.
   if (!process.env.RESEND_API_KEY) {
+    if (saved) return json(res, 200, {ok:true});
     return json(res, 503, { ok: false, message: 'Direct email delivery is not active yet.' });
   }
   const to = process.env.CONTACT_TO || 'inquiries@ezermatesystems.com';
@@ -196,6 +206,7 @@ async function handleContact(req, res) {
     });
     if (!response.ok) {
       console.error('Email provider rejected an inquiry:', response.status);
+      if (saved) return json(res, 200, {ok:true});
       return json(res, 502, {
         ok: false,
         message: 'The email service could not send your inquiry. Please try again later.'
@@ -204,6 +215,7 @@ async function handleContact(req, res) {
     return json(res, 200, { ok: true });
   } catch (error) {
     console.error('Email provider unavailable:', error.message);
+    if (saved) return json(res, 200, {ok:true});
     return json(res, 502, {
       ok: false,
       message: 'The email service is temporarily unavailable. Please try again.'

@@ -69,6 +69,7 @@ await a.owner('/checkout',order,'POST',403);
 await b.cashier('/checkout',order,'POST',403);
 const same=await Promise.all([a.cashier('/checkout',order),a.cashier('/checkout',order)]);
 assert.equal(same[0].id,same[1].id);
+assert.deepEqual(same.map(x=>x.newSale).sort(),[false,true]);
 assert.equal(Number((await a.cashier('/catalog')).products[0].stock),0);
 assert.equal(Number((await b.cashier('/catalog')).products[0].stock),1);
 await b.cashier('/receipt?id='+same[0].id,undefined,'GET',404);

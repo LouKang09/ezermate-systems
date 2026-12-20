@@ -165,7 +165,7 @@ function renderDetails(){
  if(R('#report-size'))R('#report-size').onchange=e=>{s.size=+e.target.value;s.page=0;renderDetails()};
 }
 document.addEventListener('click',e=>{
- const btn=e.target.closest('button');if(!btn||view!=='reports'||platform||!isAdmin())return;
+ const btn=e.target.closest('button');if(!btn||view!=='reports'||platform||!canView('reports'))return;
  const a=btn.dataset,s=reportState,t=s.tab,k=a.insight;
  if(a.reportView){s.tab=a.reportView;resetGrid();drawInsights();return}
  if(a.leader!==undefined){s.focus=+a.leader;drawInsights()}

@@ -23,7 +23,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    need(b.kind==='discount'&&['percent','fixed'].includes(b.type),'Check discount type');
    const start=date(b.start),end=date(b.end);
    need(!start||!end||end>=start,'End date precedes start');
-   return {type:b.type,value:integer(b.value,1,b.type==='percent'?100:100000000),minimum:integer(b.minimum??0),start,end};
+   return {type:b.type,restricted:b.restricted===true,value:b.value===null?null:integer(b.value,1,b.type==='percent'?100:100000000),minimum:integer(b.minimum??0),start,end};
  }
  async function save(db,w,b,edit){
    const key=edit?id(b.id):randomUUID(),sku=str(b.sku,80),name=str(b.name);
@@ -50,6 +50,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    if(modifiers.length)need((await db("SELECT id FROM ez_rules WHERE workspace_id=$1 AND kind='modifier' AND id=ANY($2::uuid[])",[w,modifiers])).rowCount===modifiers.length,'Unknown modifier');
    if(old){
      const changedUnit=(old.details.unit||'each')!==unit;
+     if(changedUnit||!b.track||b.active===false)await checkPending(db,w,[key]);
      if(changedUnit)need(!(await db('SELECT 1 FROM ez_stock WHERE workspace_id=$1 AND product_id=$2 AND qty<>0',[w,key])).rowCount,'Clear on-hand stock before changing units');
      if(changedUnit||!b.track)need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND details->'recipe' @> $2::jsonb",[w,JSON.stringify([{product:key}])])).rowCount,'Update bundles using this component first');
    }
@@ -66,6 +67,11 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,v);
    return {ok:true,id:key};
  }
+ async function checkPending(db,w,keys){
+   const pending=await db(`SELECT 1 FROM ez_documents d CROSS JOIN LATERAL jsonb_array_elements(d.lines) l
+     WHERE d.workspace_id=$1 AND d.state IN ('Ordered','Partial','In transit') AND (l->>'id')::uuid=ANY($2::uuid[]) LIMIT 1`,[w,keys]);
+   need(!pending.rowCount,'Receive or close open orders before changing stock tracking, units or availability.',409);
+ }
  async function route(u,action,b){
    const w=u.workspace_id;
    if(!['POST /products','PATCH /products','POST /products/import','PATCH /products/bulk','POST /rules','PATCH /rules'].includes(action))return;
@@ -81,6 +87,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      if(action==='PATCH /products/bulk'){
        const keys=ids(b.ids,500);
        need(keys.length&& (b.category||typeof b.active==='boolean'),'Choose items and an action');
+       if(b.active===false)await checkPending(db,w,keys);
        const r=await db('UPDATE ez_products SET category_id=COALESCE($3,category_id),active=COALESCE($4,active) WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,keys,b.category?id(b.category):null,typeof b.active==='boolean'?b.active:null]);
        need(r.rowCount===keys.length,'Check selected items',404);return {ok:true};
      }
@@ -156,7 +163,10 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    if(b.deal){
      const rule=rules.find(x=>x.kind==='discount'&&x.id===id(b.deal));
      need(rule&&rule.revision===b.revision,'Discount changed or unavailable',409);
-     const {minimum,start,end,value,type}=rule.settings,t=today();
+     const {minimum,start,end,type}=rule.settings,t=today();
+     need(!rule.settings.restricted||u.restricted,'Restricted offer requires permission',403);
+     const value=rule.settings.value??integer(b.dealValue,1,type==='percent'?100:gross);
+     need(type==='percent'||value<=gross,'Amount exceeds ticket total');
      need(gross>=minimum&&(!start||t>=start)&&(!end||t<=end),'Ticket does not qualify for this discount',409);
      reason=rule.name;percent=type==='percent'?value:0;
      discount=percent?Math.round(gross*percent/100):value;

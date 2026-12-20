@@ -1,0 +1,50 @@
+.feature-list,.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
+.feature-list .feature,.action-grid button{display:flex;align-items:center;gap:16px;text-align:left;padding:20px;margin:0;min-width:0}
+.feature-list .feature{cursor:pointer;justify-content:space-between}
+.feature-list .feature:has(:checked){border-color:color-mix(in srgb,var(--green) 44%,var(--line))}
+.feature-list small,.action-grid small,.stock-line small,#retail-dialog small{display:block;font-size:.87rem;color:var(--muted);line-height:1.45;font-weight:450;margin-top:5px;overflow-wrap:anywhere}
+.feature-list .feature input{appearance:none;flex:0 0 42px;width:42px;min-height:24px;height:24px;border:0;border-radius:16px;background:#83918d;padding:3px;cursor:pointer}
+.feature-list .feature input:checked{background:var(--green)}
+.feature-list .feature input:before{display:block;content:"";height:18px;width:18px;border-radius:50%;background:white;transition:transform .15s}
+.feature-list .feature input:checked:before{transform:translateX(18px)}
+.action-grid .retail-icon{color:var(--green);width:26px;height:26px;flex:none}
+#store-controls[hidden],#staff-create[hidden],.register-head [hidden],#find-staff[hidden],#content tr[hidden]{display:none!important}
+#settings-panel code,.messages p,#prep p{overflow-wrap:anywhere}
+#settings-panel .card,#prep section,.studio .results,.action-grid button{min-width:0}
+#warehouse input,#store-controls input:not([type=checkbox]),#stock-lines input,#retail-dialog .editor-grid input{min-width:0;max-width:100%}
+#warehouse details,#help-panel details{border-top:1px solid var(--line);padding:15px 0}
+#help-panel summary,#warehouse summary{cursor:pointer;font-weight:650}
+#help-panel p{line-height:1.6}
+.message-form,.messages article{padding:12px 0;border-top:1px solid var(--line)}
+.message-form{display:flex;gap:8px}
+.message-form input{min-width:0;flex:1}
+.messages{max-height:48vh;overflow:auto}
+.messages small{color:var(--muted)}
+.messages p{margin:.45rem 0}
+#retail-dialog .drop-box{display:grid;gap:10px;padding:18px;border:1px dashed var(--green);border-radius:12px;overflow:hidden}
+#retail-dialog .drop-box input{max-width:100%}
+#retail-dialog [data-swatch]{border-radius:50%;width:36px;min-height:36px}
+#retail-dialog .choice-row{grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr)) auto}
+.move-choice{display:flex;gap:3px}
+.move-choice button{min-width:29px}
+.move-choice button:not([data-remove]){color:var(--ink)}
+.stock-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(65px,90px) auto;gap:8px;align-items:center;margin:10px 0;overflow-wrap:anywhere}
+.stock-line:has([data-cost]){grid-template-columns:minmax(0,1fr) repeat(2,minmax(60px,85px)) auto}
+.stock-line [data-cut]{color:var(--red)}
+.stock-label{display:inline-flex;width:50mm;flex-direction:column;padding:2mm;align-items:center;text-align:center;background:white;color:#000;overflow-wrap:anywhere;break-inside:avoid}
+.stock-label svg{max-width:100%;height:auto}
+.label-preview{margin:1rem 0}
+#paper-output{display:none}
+@media(max-width:600px){
+ #retail-dialog .choice-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+ .stock-line:has([data-cost]){grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+ .stock-line:has([data-cost])>div{grid-column:1/-1}
+ #warehouse .section-line,#settings-panel .section-line{flex-wrap:wrap}
+ #retail-dialog .editor-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media print{
+ body.paper-mode>*:not(#paper-output),#paper-output .op-tools{display:none!important}
+ body.paper-mode #paper-output{display:block!important;color:black;background:white}
+ body.paper-mode{overflow:visible!important;height:auto!important;background:white}
+ #paper-output small{display:block}
+}

@@ -44,7 +44,7 @@ function format(r,width,raw=false){
   line(r.test?'PRINTER TEST - NO SALE':'SALES RECEIPT',true);
   if(!r.test)line(r.id);
   line(new Date(r.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila'}));
-  line('Cashier: '+r.cashier);rule();
+  if(r.dining)line(r.dining,true);line('Cashier: '+r.cashier);rule();
   for(const item of r.items){
     line(item.name);
     for(const option of item.options||[])line('  + '+option);
@@ -61,7 +61,7 @@ function format(r,width,raw=false){
     pair('Tender',currency(r.tender_cents));
     pair('Change',currency(Number(r.tender_cents)-Number(r.total_cents)));
   }
-  rule();line(r.test?'Check alignment and paper width':'Thank you!',true);
+  rule();line(r.test?'Check alignment and paper width':r.footer||'Thank you!',true);
   return output.join('\n');
 }
 function encode(r,prefs,kick){

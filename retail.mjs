@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 // can only see committed register events for this business.
 export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
  const locked=(w,fn)=>tx(async db=>{
-   const {rows}=await db('SELECT points_rate FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w]);
+   const {rows}=await db('SELECT points_rate,preferences FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w]);
    return fn(db,rows[0]);
  });
  const activeShift=async(db,w,who,br)=>(await db(
@@ -47,6 +47,10 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        need(prev.cashier_id===u.id&&prev.branch_id===br,'Invalid retry',409);
        return {...prev,newSale:false};
      }
+     const prefs=settings.preferences;
+     need(!prefs.payments||prefs.payments.includes(payment),'Payment method disabled. Reload your register.',409);
+     const dining=prefs.dining?b.dining:null;
+     if(prefs.dining)need(['Dine in','Takeout','Delivery'].includes(dining),'Select dining option. Reload if necessary.');
      const sale=randomUUID();
      const {lines,gross,cost,discount,reason,deductions}=await merch.prepare(db,w,items,b,u);
      for(const [product,n] of [...deductions].sort())await stock(db,u,br,product,-n/1000,'SALE',sale);
@@ -67,8 +71,8 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      }
      const shift=await activeShift(db,w,u.id,br),tender=payment==='CASH'?integer(b.tender,total,100000000000):total;
      await db(`INSERT INTO ez_sales(workspace_id,id,branch_id,cashier_id,request_id,total_cents,cost_cents,payment,reference,tender_cents,
-       shift_id,member_id,earned,redeemed,discount_cents,discount_reason,discount_id,included_tax) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-       [w,sale,br,u.id,request,total,cost,payment,reference,tender,shift,b.member||null,earned,redeem,discount,reason,b.deal||null,tax]);
+       shift_id,member_id,earned,redeemed,discount_cents,discount_reason,discount_id,included_tax,dining,kitchen) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+       [w,sale,br,u.id,request,total,cost,payment,reference,tender,shift,b.member||null,earned,redeem,discount,reason,b.deal||null,tax,dining,prefs.kitchen?'New':null]);
      for(const {p,qty,snapshot} of lines)await db(`INSERT INTO ez_sale_items(workspace_id,sale_id,product_id,name,category_name,qty,unit_cents,cost_cents,tracked,snapshot)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[w,sale,p.id,p.name,p.category_name,qty,p.price_cents,p.cost_cents,p.track_stock,snapshot]);
      return {id:sale,total_cents:total,tender_cents:tender,payment,newSale:true,earned};
@@ -109,8 +113,8 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    if(action==='POST /returns')return refund(u,b);
    if(action==='PATCH /rights'){
      need(u.role==='OWNER','Owner access required',403);
-     const result=await q(`UPDATE ez_users SET discount_limit=$3,allow_returns=$4
-       WHERE workspace_id=$1 AND id=$2 AND role='CASHIER'`,[w,id(b.user),integer(b.limit,0,100),b.returns===true]);
+     const result=await q(`UPDATE ez_users SET discount_limit=$3,allow_returns=$4,restricted=COALESCE($5,restricted)
+       WHERE workspace_id=$1 AND id=$2 AND role='CASHIER'`,[w,id(b.user),integer(b.limit,0,100),b.returns===true,typeof b.restricted==='boolean'?b.restricted:null]);
      need(result.rowCount,'Cashier not found',404);
      return {ok:true};
    }
@@ -119,13 +123,28 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      await q('UPDATE ez_workspaces SET points_rate=$2 WHERE id=$1',[w,integer(b.rate,0,100)]);
      return {ok:true};
    }
+   const directory=()=>{if(!u.grants?.customers)admin(u)};
+   function profile(x){
+     const values={};
+     for(const k of ['email','phone','address','city','province','postal','country','note'])values[k]=x[k]?.trim()?str(x[k],k==='note'?255:180):'';
+     need(!values.email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email),'Invalid customer email');
+     return values;
+   }
+   if(action==='POST /members/import'){
+     directory();
+     need(Array.isArray(b.rows)&&b.rows.length>0&&b.rows.length<=150,'Choose 1–150 customers');
+     return locked(w,async db=>{
+       for(const x of b.rows)await db('INSERT INTO ez_members(workspace_id,id,name,code,contact,profile,created_by,signup_branch) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[w,randomUUID(),str(x.name),code(x.code),note(x.phone||x.email),profile(x),u.id,u.branch_id]);
+       return {ok:true};
+     });
+   }
    if(action==='GET /members'){
      if(query.get('code')){
        const r=await q('SELECT id,name,code,points FROM ez_members WHERE workspace_id=$1 AND code=$2',[w,code(query.get('code'))]);
        need(r.rowCount,'No member with that code',404);
        return r.rows[0];
      }
-     admin(u);
+     directory();
      return (await q(`SELECT m.*,count(s.id) FILTER(WHERE r.sale_id IS NULL) visits,
        COALESCE(SUM(s.total_cents) FILTER(WHERE r.sale_id IS NULL),0) spent,MAX(s.created_at) FILTER(WHERE r.sale_id IS NULL) last_visit
        FROM ez_members m LEFT JOIN ez_sales s ON s.workspace_id=m.workspace_id AND s.member_id=m.id
@@ -133,20 +152,20 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        WHERE m.workspace_id=$1 GROUP BY m.workspace_id,m.id ORDER BY m.name`,[w])).rows;
    }
    if(action==='GET /members/history'){
-     admin(u);
+     directory();
      return (await q(`SELECT s.id,s.created_at,s.total_cents,s.earned,s.redeemed,s.payment,b.name branch,r.created_at returned_at
        FROM ez_sales s JOIN ez_branches b ON b.workspace_id=s.workspace_id AND b.id=s.branch_id
        LEFT JOIN ez_returns r ON r.workspace_id=s.workspace_id AND r.sale_id=s.id
        WHERE s.workspace_id=$1 AND s.member_id=$2 ORDER BY s.created_at DESC LIMIT 50`,[w,id(query.get('id'))])).rows;
    }
    if(action==='POST /members'||action==='PATCH /members'){
-     const fields=[w,b.id?id(b.id):randomUUID(),str(b.name),code(b.code),note(b.contact)];
+     const fields=[w,b.id?id(b.id):randomUUID(),str(b.name),code(b.code),note(b.contact||b.phone||b.email)];
      if(method==='PATCH'){
-       admin(u);
-       const r=await q('UPDATE ez_members SET name=$3,code=$4,contact=$5 WHERE workspace_id=$1 AND id=$2',fields);
+       directory();
+       const r=await q('UPDATE ez_members SET name=$3,code=$4,contact=$5,profile=COALESCE($6,profile) WHERE workspace_id=$1 AND id=$2',[...fields,b.email===undefined?null:profile(b)]);
        need(r.rowCount,'Customer not found',404);return {ok:true};
      }
-     return (await q('INSERT INTO ez_members(workspace_id,id,name,code,contact,created_by,signup_branch) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,code,points',[...fields,u.id,u.branch_id])).rows[0];
+     return (await q('INSERT INTO ez_members(workspace_id,id,name,code,contact,created_by,signup_branch,profile) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,code,points',[...fields,u.id,u.branch_id,profile(b)])).rows[0];
    }
    if(action==='GET /shifts'){
      const br=await branchFor(u,query.get('branch'),true);
@@ -158,7 +177,8 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    if(action==='POST /shifts'){
      need(cashier,'Only cashiers operate shifts',403);
      const br=await branchFor(u,u.branch_id);
-     return locked(w,async db=>{
+     return locked(w,async(db,{preferences})=>{
+       need(preferences.shifts!==false,'Shifts are disabled',403);
        const current=await activeShift(db,w,u.id,br);
        if(b.kind==='open'){
          need(!current,'Shift already open',409);
@@ -181,20 +201,23 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      need(cashier,'Cashier required',403);
      const br=await branchFor(u,u.branch_id);
      if(method==='GET')return (await q('SELECT id,label,items,created_at FROM ez_held WHERE workspace_id=$1 AND cashier_id=$2 AND branch_id=$3 ORDER BY created_at DESC',[w,u.id,br])).rows;
+     return locked(w,async(db,{preferences})=>{
+     need(preferences.held!==false,'Open tickets disabled',403);
      const key=id(b.request);
      if(b.discard===true){
-       await q('DELETE FROM ez_held WHERE workspace_id=$1 AND id=$2 AND cashier_id=$3 AND branch_id=$4',[w,key,u.id,br]);
+       await db('DELETE FROM ez_held WHERE workspace_id=$1 AND id=$2 AND cashier_id=$3 AND branch_id=$4',[w,key,u.id,br]);
        return {ok:true};
      }
      const items=itemsOf(b.items);
-     const active=await q('SELECT id FROM ez_products WHERE workspace_id=$1 AND active AND id=ANY($2::uuid[])',[w,items.map(i=>i.product)]);
+     const active=await db('SELECT id FROM ez_products WHERE workspace_id=$1 AND active AND id=ANY($2::uuid[])',[w,items.map(i=>i.product)]);
      need(active.rowCount===items.length,'Item unavailable',409);
      const params=[w,key,u.id,br,str(b.label,80),JSON.stringify(items)];
      if(b.update){
-       const updated=await q('UPDATE ez_held SET label=$5,items=$6 WHERE workspace_id=$1 AND id=$2 AND cashier_id=$3 AND branch_id=$4',params);
+       const updated=await db('UPDATE ez_held SET label=$5,items=$6 WHERE workspace_id=$1 AND id=$2 AND cashier_id=$3 AND branch_id=$4',params);
        need(updated.rowCount,'Ticket already closed',409);
-     }else await q('INSERT INTO ez_held(workspace_id,id,cashier_id,branch_id,label,items) VALUES($1,$2,$3,$4,$5,$6)',params);
+     }else await db('INSERT INTO ez_held(workspace_id,id,cashier_id,branch_id,label,items) VALUES($1,$2,$3,$4,$5,$6)',params);
      return {ok:true};
+     });
    }
    if(action==='POST /transfer'){
      admin(u);
@@ -296,5 +319,5 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    need(Number.isFinite(n)&&n>=min&&n<=1000000&&n===Number(n.toFixed(!d.unit||d.unit==='each'?0:3)),'Use whole pieces or up to three decimals for measured stock');
    return n;
  }
- return Object.assign(route,{rules:merch.rules,validateStock});
+ return Object.assign(route,{rules:merch.rules,validateStock,locked,stock});
 }

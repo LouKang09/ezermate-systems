@@ -196,3 +196,53 @@ CREATE TABLE IF NOT EXISTS ez_rules (
  PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,kind,name)
 );
 CREATE INDEX IF NOT EXISTS ez_sale_date ON ez_sales(workspace_id,created_at);
+-- Store operations. Existing accounts retain their current register defaults.
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE ez_members ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS dining text;
+ALTER TABLE ez_sales ADD COLUMN IF NOT EXISTS kitchen text;
+CREATE INDEX IF NOT EXISTS ez_kitchen_queue ON ez_sales(workspace_id,branch_id,created_at) WHERE kitchen IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ez_roles(
+ workspace_id uuid REFERENCES ez_workspaces(id), id uuid, name text NOT NULL, grants jsonb NOT NULL,
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,name)
+);
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '';
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS role_id uuid;
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS pin_hash text;
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS restricted boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS ez_devices(
+ workspace_id uuid, id uuid PRIMARY KEY, branch_id uuid NOT NULL, name text NOT NULL, digest text UNIQUE NOT NULL,
+ created_at timestamptz DEFAULT now(), expires_at timestamptz DEFAULT now()+interval '90 days', revoked boolean DEFAULT false,
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id)
+);
+ALTER TABLE ez_sessions ADD COLUMN IF NOT EXISTS device_id uuid REFERENCES ez_devices(id);
+CREATE TABLE IF NOT EXISTS ez_apps(
+ workspace_id uuid REFERENCES ez_workspaces(id), id uuid PRIMARY KEY, name text NOT NULL, digest text UNIQUE NOT NULL,
+ scopes text[] NOT NULL, created_at timestamptz DEFAULT now(), expires_at timestamptz NOT NULL, last_used timestamptz, revoked boolean DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS ez_punches(
+ workspace_id uuid, id uuid PRIMARY KEY, user_id uuid NOT NULL, started timestamptz DEFAULT now(), ended timestamptz,
+ FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ez_one_open_card ON ez_punches(user_id) WHERE ended IS NULL;
+CREATE TABLE IF NOT EXISTS ez_vendors(
+ workspace_id uuid REFERENCES ez_workspaces(id), id uuid, name text NOT NULL, contact text NOT NULL, PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,name)
+);
+CREATE TABLE IF NOT EXISTS ez_documents(
+ workspace_id uuid, id uuid, branch_id uuid NOT NULL, destination uuid, supplier uuid, kind text NOT NULL,
+ state text NOT NULL, lines jsonb NOT NULL, note text NOT NULL, author uuid NOT NULL, revision integer DEFAULT 1,
+ created_at timestamptz DEFAULT now(), events jsonb NOT NULL DEFAULT '[]', PRIMARY KEY(workspace_id,id),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,destination) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,supplier) REFERENCES ez_vendors(workspace_id,id),
+ FOREIGN KEY(workspace_id,author) REFERENCES ez_users(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_docs_date ON ez_documents(workspace_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS ez_messages(
+ workspace_id uuid REFERENCES ez_workspaces(id), id bigserial PRIMARY KEY, channel text NOT NULL, sender text NOT NULL,
+ body text NOT NULL, created_at timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ez_message_thread ON ez_messages(workspace_id,channel,id);
+CREATE TABLE IF NOT EXISTS ez_stock_digest(
+ workspace_id uuid REFERENCES ez_workspaces(id), day date, PRIMARY KEY(workspace_id,day)
+);

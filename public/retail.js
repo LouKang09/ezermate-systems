@@ -119,7 +119,7 @@ function noStock(p){
 }
 const qtyFor=id=>Number([...cart].reduce((sum,[key,n])=>key.startsWith(id+'_')?sum+n:sum,0).toFixed(3));
 const sellPrice=p=>p.details.variable?'Price at sale':money(p.price_cents)+(p.details.unit&&p.details.unit!=='each'?' / '+p.details.unit:'');
-function selectItem(key,exact=false){
+function selectItem(key,exact=false,weight=""){
  const p=productBy(key);if(!p)return;
  const variants=exact||!p.variant_group?[p]:cat.products.filter(a=>a.active&&a.variant_group===p.variant_group&&a.category_id===p.category_id);
  const extrasOf=a=>(a.extras||[]).map(productBy).filter(x=>x?.active&&!x.details.variable&&!rulesFor(x).length&&(x.details.unit||'each')==='each');
@@ -145,7 +145,7 @@ function selectItem(key,exact=false){
    const d=current.details,extras=extrasOf(current);
    R('#pick-more').innerHTML=(d.description?'<p>'+esc(d.description)+'</p>':'')+
     (d.variable?cashBox('price','Unit price (PHP)','','required'):'')+
-    ((d.unit||'each')!=='each'?box('measure','Quantity in '+d.unit,'','number','required min=".001" max="9999" step=".001"'):'')+
+    ((d.unit||'each')!=='each'?box('measure','Quantity in '+d.unit,weight,'number','required min=".001" max="9999" step=".001"'):'')+
     rulesFor(current).map(g=>`<h3>${esc(g.name)} · ${g.settings.required?'Required':'Optional'}</h3>`+
     (!g.settings.multiple&&!g.settings.required?`<label class="pick"><input type="radio" name="${g.id}" checked>None</label>`:'')+
     g.settings.options.map((o,k)=>`<label class="pick"><input type="${g.settings.multiple?'checkbox':'radio'}" name="${g.id}" data-option="${g.id}" data-revision="${g.revision}" value="${k}"><span>${esc(o.name)}</span><b>${o.price?'+'+money(o.price):'Free'}</b></label>`).join('')).join('')+
@@ -171,7 +171,7 @@ function tileList(){
    const category=cat.categories.find(a=>a.id===p.category_id);
    const disabled=list.every(noStock);
    const price=Math.min(...list.map(a=>Number(a.price_cents)));
-   const stock=disabled?'Unavailable':list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Bundle':'Untracked';
+   const stock=disabled?'Unavailable':user.preferences.low&&list.some(x=>x.track_stock&&+x.stock<=+x.low_threshold)?'Low stock · '+Number(p.stock):list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Bundle':'Untracked';
    return `<button class="tile merch" data-choose="${p.id}" style="--item:${esc(p.color)}" ${disabled?'disabled':''}>
      <span class="item-group">${esc(category?.name)}${qty?`<strong>${qty}</strong>`:''}</span>
      ${thumb(p.details,p.color)}<b title="${esc(p.details.description)}">${esc(list.length>1?p.variant_group:p.name)}</b>
@@ -183,6 +183,9 @@ let ticketObserver=null;
 function renderPos(){
  ticketObserver?.disconnect();
  const {gross,total,discount,redeemed}=totals(),state=ticketState;
+ const prefs=user.preferences,methods=prefs.payments||['CASH','GCASH','CARD','OTHER'];
+ if(!methods.includes(state.payment))state.payment=methods[0];
+ syncMirror();
  const qty=cart.size,cash=state.payment==='CASH';
  const invalid=shortage(cart)||rowsOfCart().some(i=>priced(i).invalid);
  const productRows=rowsOfCart().map(i=>{
@@ -196,16 +199,17 @@ function renderPos(){
  }).join('');
  const tender=state.tender??(total/100).toFixed(2);
  const oldScroll=R('.ticket-items')?.scrollTop||0;
- content().innerHTML=`<div class="register-head"><div><h1>Point of Sale</h1><button class="shift-link" data-view="shifts">${currentShift?'● Shift open':'Open shift'} →</button></div>
- <div class="op-tools">${opButton('recall',opIcon('folders')+' Held tickets')}
+ content().innerHTML=`<div class="register-head"><div><h1>Point of Sale</h1><button class="shift-link" ${prefs.shifts===false?"hidden":""} data-view="shifts">${currentShift?'● Shift open':'Open shift'} →</button></div>
+ <div class="op-tools">${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
  <button data-view="account" data-action="printer-settings">Printer settings</button></div></div>
  <div class="register-layout">
  <section class="shop"><input type="search" id="product-search" aria-label="Search products or scan SKU" placeholder="Search items or scan SKU + Enter" value="${esc(search)}" autocomplete="off">
  <div class="categories">${[{id:'',name:'All items'},...cat.categories].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${esc(c.name)}</button>`).join('')}</div>
+ ${prefs.warn&&cat.products.some(noStock)?'<details><summary>Unavailable items · '+cat.products.filter(noStock).length+'</summary>'+cat.products.filter(noStock).map(x=>esc(x.name)).join(', ')+'</details>':''}
  <div id="merch" class="tiles">${tileList()}</div></section>
  <section class="card register-ticket" id="current-ticket">
  <div class="ticket-head"><h2>${esc(state.label||'Current ticket')} <small>· ${qty}</small></h2>
- <div>${opButton('hold','Hold',cart.size?'':'disabled')} ${opButton('clear','Clear')}</div></div>
+ <div>${prefs.held===false?'':opButton('hold','Hold',cart.size?'':'disabled')} ${opButton('clear','Clear')}</div></div>
  <div class="ticket-tools">${opButton('attach',opIcon('user-round-plus')+' '+(state.member?esc(state.member.name)+' · '+state.member.points+' pts':'Add customer'))}
  ${user.discount_limit?opButton('discount',state.deal?esc(state.deal.name):state.discount?state.discount+'% off':'Discount'):''}</div>
  <div class="ticket-items">${productRows||empty('Tap a product to start a ticket.')}</div>
@@ -213,9 +217,9 @@ function renderPos(){
  ${discount||redeemed?`<div class="bill-row">Subtotal <span>${money(gross)}</span></div>
  <div class="bill-row">Discounts & rewards <span>−${money(discount+redeemed*100)}</span></div>`:''}
  <div class="bill-row due">Total due <strong id="bill-total">${money(total)}</strong></div>
- <form data-form="checkout">
- <label class="method-label">Payment method<select id="payment" name="payment">${['CASH','GCASH','CARD','OTHER'].map(v=>`<option ${state.payment===v?'selected':''}>${v}</option>`).join('')}</select></label>
- <div class="pay-options">${['CASH','GCASH','CARD','OTHER'].map((v,i)=>opButton('pay',['Cash','GCash','Card','Other'][i],`data-method="${v}" aria-pressed="${state.payment===v}"`)).join('')}</div>
+ <form data-form="checkout">${prefs.dining?'<label>Dining option<select name="dining">'+optionList({"Dine in":"Dine in",Takeout:"Takeout",Delivery:"Delivery"},state.dining)+'</select></label>':''}
+ <label class="method-label">Payment method<select id="payment" name="payment">${methods.map(v=>`<option ${state.payment===v?'selected':''}>${v}</option>`).join('')}</select></label>
+ <div class="pay-options">${methods.map(v=>opButton('pay',({CASH:'Cash',GCASH:'GCash',CARD:'Card',OTHER:'Other'})[v],`data-method="${v}" aria-pressed="${state.payment===v}"`)).join('')}</div>
  <label id="tender-field" ${cash?'':'hidden'}>Cash tendered (PHP)<input name="tender" type="number" inputmode="decimal" step=".01" value="${esc(tender)}" min="${(total/100).toFixed(2)}" ${cash?'required':'disabled'}></label>
  <div id="cash-tools" ${cash?'':'hidden'}><div class="quick-cash">${[...new Set([total,...[10000,20000,50000,100000].filter(n=>n>total)])].map((n,i)=>opButton('cash',i?'₱'+n/100:'Exact',`data-cents="${n}"`)).join('')}</div>
  <div class="bill-row">Change <strong id="change">${money(Math.max(0,cents(tender)-total))}</strong></div></div>
@@ -248,23 +252,33 @@ function setPay(method){
 }
 function discountDialog(){
  const offers=productRules('discount').filter(r=>r.active),gross=totals().gross;
- const allowed=d=>gross>=d.minimum&&(!d.start||d.start<=day())&&(!d.end||d.end>=day())&&(d.type==='fixed'?d.value*100<=gross*user.discount_limit:d.value<=user.discount_limit);
+ const allowed=d=>(!d.restricted||user.restricted)&&gross>=d.minimum&&(!d.start||d.start<=day())&&(!d.end||d.end>=day())&&(d.type==='fixed'?d.value*100<=gross*user.discount_limit:d.value<=user.discount_limit);
  const dlg=retailDialog('Ticket discount',`<label>Offer<select name="offer"><option value="">Manual or none</option>${offers.map(r=>{
    const d=r.settings;
-   return `<option value="${r.id}" ${r.id===ticketState.deal?.id?'selected':''} ${allowed(d)?'':'disabled'}>${esc(r.name)} · ${d.type==='fixed'?money(d.value):d.value+'%'}${d.minimum?' · min '+money(d.minimum):''}${allowed(d)?'':' · unavailable'}</option>`;
- }).join('')}</select></label><div id="custom-discount">
+   return `<option value="${r.id}" ${r.id===ticketState.deal?.id?'selected':''} ${allowed(d)?'':'disabled'}>${esc(r.name)} · ${d.value===null?'Enter at sale':d.type==='fixed'?money(d.value):d.value+'%'}${d.minimum?' · min '+money(d.minimum):''}${allowed(d)?'':' · unavailable'}</option>`;
+ }).join('')}</select></label><div id="open-discount"></div><div id="custom-discount">
  <label>Percentage · limit ${user.discount_limit}%<input type="number" name="percent" min="0" max="${user.discount_limit}" value="${ticketState.discount}" required></label>
  <label>Reason<input name="reason" maxlength="200" value="${esc(ticketState.reason)}"></label></div><p class="small muted">Offers depend on the date, ticket value and your discount limit.</p>`,b=>{
    if(!b.offer&&Number(b.percent)&&!b.reason.trim())throw Error('Enter the reason for this discount');
-   ticketState.deal=offers.find(r=>r.id===b.offer);ticketState.discount=b.offer?0:Number(b.percent);ticketState.reason=b.offer?'':b.reason;commitEdit();
+   const chosen=offers.find(r=>r.id===b.offer);
+   if(chosen?.settings.value===null){
+    const fixed=chosen.settings.type==='fixed',value=fixed?cents(b.open):+b.open;
+    if(!value||value>(fixed?gross*user.discount_limit/100:user.discount_limit))throw Error('Amount exceeds your ticket limit');
+    ticketState.deal={...chosen,settings:{...chosen.settings,value}};
+   }else ticketState.deal=chosen;ticketState.discount=b.offer?0:Number(b.percent);ticketState.reason=b.offer?'':b.reason;commitEdit();
  },'Apply discount');
- const toggle=()=>{R('#custom-discount').hidden=!!R('[name=offer]',dlg).value};
- dlg.onchange=toggle;toggle();
+ const select=R('[name=offer]',dlg);
+ const toggle=()=>{
+   const d=offers.find(x=>x.id===select.value)?.settings;
+   R('#custom-discount').hidden=!!select.value;
+   R('#open-discount').innerHTML=d?.value===null?box('open',d.type==='fixed'?'Amount (₱)':'Percentage','','number',d.type==='fixed'?'required step=".01" min=".01"':'required step="1" min="1"'):'';
+ };
+ select.onchange=toggle;toggle();
 }
 function memberFields(m={}){
  return `<label>Name<input name="name" value="${esc(m.name)}" required maxlength="120"></label>
  <label>Member code<input name="code" value="${esc(m.code)}" required maxlength="48" placeholder="e.g. CEBU-001"></label>
- <label>Phone or email (optional)<input name="contact" maxlength="200" value="${esc(m.contact)}"></label>`;
+ ${customerFields(m)}`;
 }
 function editMember(m){
  retailDialog(m?'Edit customer':'New customer',memberFields(m),async b=>{
@@ -305,7 +319,7 @@ async function membersPage(token){
  const data=await api('/members');
  if(token!==version)return;
  memberList=data;
- content().innerHTML=page('Customers','Customer history and rewards across your business',opButton('new-member','+ New customer','class="primary"'))+
+ content().innerHTML=page('Customers','Customer history and rewards across your business',task('import-members','Import CSV')+' '+opButton('new-member','+ New customer','class="primary"'))+
  `<div class="metrics">
  ${cell('Members',data.length)}${cell('Repeat customers',data.filter(m=>m.visits>1).length,'Two or more purchases')}
  ${cell('Available points',data.reduce((s,m)=>s+Math.max(0,Number(m.points)),0),'Across all branches')}</div>
@@ -316,7 +330,7 @@ async function membersPage(token){
  showMembers('');
 }
 function showMembers(term){
- const rows=memberList.filter(m=>[m.name,m.code,m.contact].some(s=>s.toLowerCase().includes(term.toLowerCase())));
+ const rows=memberList.filter(m=>[m.name,m.code,m.contact,...Object.values(m.profile||{})].some(s=>s.toLowerCase().includes(term.toLowerCase())));
  R('#member-rows').innerHTML=rows.length?table(['Name','Member ID','Contact','Visits','Net spend','Points','Last visit',''],rows.map(m=>[esc(m.name),esc(m.code),esc(m.contact||'—'),m.visits,money(m.spent),m.points,esc(localDate(m.last_visit)),opButton('history','History','data-id="'+m.id+'"')+' '+opButton('edit-member','Edit','data-id="'+m.id+'"')])):empty('No matching customers.');
 }
 async function shiftsPage(token){
@@ -351,8 +365,8 @@ function shiftDetail(h){
 function permissions(person){
  retailDialog('Cashier access · '+person.name,`<label>Maximum ticket discount (%)<input type="number" name="limit" min="0" max="100" required value="${person.discount_limit}"></label>
  <label class="check"><input type="checkbox" name="returns" ${person.allow_returns?'checked':''}> Record full refunds on own sales</label>
- <p class="small muted">A zero discount limit disables discounts. Permissions apply to this cashier only.</p>`,
- async b=>{await api('/rights','PATCH',{user:person.id,limit:Number(b.limit),returns:b.returns==='on'});await render()});
+ ${tick('restricted','May apply restricted offers',person.restricted)}<p class="small muted">A zero discount limit disables discounts. Permissions apply to this cashier only.</p>`,
+ async b=>{await api('/rights','PATCH',{user:person.id,limit:Number(b.limit),restricted:!!b.restricted,returns:b.returns==='on'});await render()});
 }
 async function ledgerPage(token){
  const data=await api('/sales'+query({branch}));
@@ -555,13 +569,13 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  if(e.target.id==='ledger-type')showLedger();
  if(e.target.id==='only-low'||e.target.id==='coverage')showStock();
- if(e.target.id==='payment')setPay(e.target.value);
+ if(e.target.name==='dining'){ticketState.dining=e.target.value;requestId=null}if(e.target.id==='payment')setPay(e.target.value);
 });
 document.addEventListener('keydown',e=>{
  if(e.target.id!=='product-search'||e.key!=='Enter'||submitting)return;
  e.preventDefault();
  const match=cat.products.find(p=>p.active&&(p.sku===e.target.value.trim()||p.details.barcode&&p.details.barcode===e.target.value.trim()));
- if(!match)return toast('No exact SKU found');
+ if(!match)return scanWeight(e.target.value.trim());
  try{
    search='';filter='';selectItem(match.id,true);
    if(!R('#retail-dialog'))R('#product-search').focus();

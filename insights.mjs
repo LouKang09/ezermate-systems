@@ -11,7 +11,7 @@ const bucket=(map,key,label,extra={})=>{
  return map.get(key);
 };
 export async function insights({q,need,admin,id,branchFor},u,query){
- admin(u);
+ if(!u.grants?.reports)admin(u);
  const w=u.workspace_id,br=await branchFor(u,query.get('branch'),true),staff=query.get('employee')?id(query.get('employee')):null;
  const date=k=>{
    const v=query.get(k);
@@ -43,7 +43,7 @@ export async function insights({q,need,admin,id,branchFor},u,query){
      JOIN ez_users c ON c.workspace_id=e.workspace_id AND c.id=e.cashier_id
      LEFT JOIN ez_members m ON m.workspace_id=e.workspace_id AND m.id=e.member_id
      WHERE ${hours(clock)} ORDER BY at_time DESC`,params),
-  q("SELECT id,name,branch_id FROM ez_users WHERE workspace_id=$1 AND role='CASHIER' ORDER BY name",[w]),
+  q("SELECT id,name,branch_id FROM ez_users WHERE workspace_id=$1 AND role='CASHIER' AND ($2::uuid IS NULL OR branch_id=$2) ORDER BY name",[w,u.role==='CASHIER'?br:null]),
   q(`SELECT created_by id,count(*) n FROM ez_members WHERE workspace_id=$1 AND created_by IS NOT NULL
     AND ($2::uuid IS NULL OR signup_branch=$2) AND ($3::uuid IS NULL OR created_by=$3)
     AND created_at>=($4::date::timestamp AT TIME ZONE 'Asia/Manila') AND created_at<(($5::date+1)::timestamp AT TIME ZONE 'Asia/Manila')

@@ -9,9 +9,9 @@
 <link rel="canonical" href="https://ezermatesystems.com/">
 <link rel="icon" href="/ezermate-logo.png">
 <link rel="preload" as="font" type="font/woff2" href="/dm-sans.woff2" crossorigin>
-<link rel="stylesheet" href="/storefront.css?v=1">
+<link rel="stylesheet" href="/storefront.css?v=2">
 <script defer src="/vendor/lucide.js?v=0.468.0"></script>
-<script defer src="/storefront.js?v=1"></script>
+<script defer src="/storefront.js?v=2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -68,16 +68,47 @@
 <div><i data-lucide="clipboard-list"></i><div><h3>Administrator</h3><p>Manage your catalog, adjust stock, record expenses and set up cashiers.</p></div></div>
 <div><i data-lucide="shopping-bag"></i><div><h3>Cashier</h3><p>Take orders at the assigned branch and print receipts without seeing product costs.</p></div></div>
 </div></div></section>
-<section class="wrap section" id="pricing"><div class="label">Ezermate POS pricing</div><h2>Try it with your own products.</h2>
-<div class="plans">
-<article><i data-lucide="calendar-days"></i><h3>30-day trial</h3><p>Apply with your business details. Once approved and activated, set up a branch, add products and assign a cashier.</p><a class="btn" href="/pos#register">Request a trial <i data-lucide="arrow-right"></i></a></article>
-<article><i data-lucide="store"></i><h3>Business subscription</h3><b id="price">Request a quote</b><p id="scope">Request a peso quote for your locations and setup. We confirm your fee and renewal date with you before paid activation.</p><a class="btn white" href="#contact" data-intent="POS &amp; sales management">Get a quote <i data-lucide="arrow-down"></i></a></article>
-<article><i data-lucide="workflow"></i><h3>Custom projects</h3><p>Need laundry pickup tracking, water deliveries, a website or a custom report? Tell us how your business works for a separate estimate.</p><a class="btn white" href="#contact" data-intent="Custom automation">Discuss a project <i data-lucide="arrow-down"></i></a></article>
-</div></section>
+<section class="wrap section" id="pricing" aria-labelledby="pro-title">
+<div class="label">Ezermate POS pricing</div>
+<h2 id="pro-title">Try Pro free for 30 days.</h2>
+<p class="pro-lede">Set up your own products, staff and branches. Your trial begins after approval and activation. No card or automatic renewal.</p>
+<div class="pro-panel">
+<article class="pro-offer">
+<div class="plan-name"><i data-lucide="store"></i><h3>Ezermate Pro</h3></div>
+<div class="billing-label">After your trial</div>
+<b id="price">Request a quote</b>
+<p id="scope">Tell us how many stores and counters you run. We’ll confirm your monthly fee in pesos and any setup costs before you subscribe.</p>
+<div class="pro-actions">
+<a class="btn" href="/pos#register">Request a 30-day trial <i data-lucide="arrow-right"></i></a>
+<a class="btn white" href="#contact" data-intent="POS &amp; sales management">Get a Pro quote <i data-lucide="arrow-down"></i></a>
+</div>
+<small>Requires internet. Use your own compatible devices. Verify GCash and card payments separately.</small>
+</article>
+<div class="includes">
+<div class="inclusion-title"><h3>What’s included in Pro</h3><button type="button" id="expand-pro" hidden>Expand all</button></div>
+<details open><summary><i data-lucide="scan-barcode"></i>Checkout &amp; receipts</summary>
+<p>Scan SKUs, hold tickets, apply discounts and record cash, GCash or card payments. Print 58 mm or 80 mm receipts and track full refunds.</p></details>
+<details><summary><i data-lucide="boxes"></i>Inventory &amp; purchasing</summary>
+<p>Review low stock and suggested orders. Receive supplier deliveries in stages, transfer between branches, count stock, make batches and print barcode labels.</p></details>
+<details><summary><i data-lucide="users"></i>Staff access &amp; timecards</summary>
+<p>Set roles, discount limits and refund permissions. Use PINs on registered devices, export clocked hours and reconcile cash at shift close.</p></details>
+<details><summary><i data-lucide="chart-no-axes-combined"></i>Reports &amp; branch comparisons</summary>
+<p>Compare sales by item, employee, branch or payment method. Check product costs, margins and refunds, then export the figures to CSV.</p></details>
+<details><summary><i data-lucide="heart"></i>Customers &amp; loyalty</summary>
+<p>Import customers from a spreadsheet using the CSV template. Track visits, view purchases and let members earn and redeem points.</p></details>
+<details><summary><i data-lucide="chef-hat"></i>Menus &amp; kitchen orders</summary>
+<p>Build variants and priced extras. Mark dine-in, takeout or delivery orders, show customers their totals and send paid tickets to the kitchen screen.</p></details>
+<details><summary><i data-lucide="blocks"></i>Branding, support &amp; integrations</summary>
+<p>Add your logo, choose colors and customize receipt text. Contact support in the app or connect your reporting tools with read-only API keys.</p></details>
+</div></div>
+<div class="project-link"><p><strong>Need something specific?</strong> We quote custom reports, delivery workflows and websites separately.</p><a class="textlink" href="#contact" data-intent="Custom automation">Discuss a project <i data-lucide="arrow-right"></i></a></div>
+</section>
 <section class="wrap split section" id="faq">
 <div><div class="label">Before you start</div><h2>Common questions</h2></div>
 <div class="questions">
 <details><summary>Can I try it without an account?</summary><p>Yes. Choose a shop in the <a href="#playground">demo</a> and complete a sample order. The demo resets on reload. It never charges you or changes live inventory.</p></details>
+<details><summary>Can I bring my existing data?</summary><p>Download the CSV templates in Items and Customers. Add your categories first, match the template headings and check the import preview before saving. Use Inventory to enter your opening balances.</p></details>
+<details><summary>What do I need to run the POS?</summary><p>Use an internet-connected phone, tablet or computer with a browser. Check printer and cash drawer compatibility before buying hardware. You’ll need a connection to complete a sale.</p></details>
 <details><summary>What happens when my trial ends?</summary><p>Access pauses at expiry. Contact us to confirm pricing and payment. We activate subscriptions manually and there is no automatic charge.</p></details>
 <details><summary>Does Ezermate collect GCash payments?</summary><p>You collect and verify payment separately using your own account. Your cashier records the payment method and reference in Ezermate for reporting.</p></details>
 <details><summary>Can I use a thermal printer and cash drawer?</summary><p>Choose 58 mm or 80 mm receipts. Use browser printing, a compatible USB ESC/POS printer or RawBT on Android. A matching printer-connected drawer can open on new cash sales with USB or RawBT. Test your equipment in Account before going live.</p></details>
@@ -123,8 +154,10 @@
 <label>Business name<input name="business" required maxlength="150" autocomplete="organization"></label>
 <label>Email<input name="email" required type="email" maxlength="180" autocomplete="email"></label>
 <label>Branches<input name="branches" type="number" min="1" max="9999" value="1" required></label>
+<label>Business type<select name="industry"><option value="">Choose if relevant</option><option>Café or restaurant</option><option>Retail shop</option><option>Grocery or minimart</option><option>Services</option><option>Other</option></select></label>
+<label>Checkout counters<input type="number" min="1" max="9999" name="counters" placeholder="Total across branches"></label>
 <label class="wide">What do you need?<select name="service"><option>POS &amp; sales management</option><option>Inventory &amp; reporting</option><option>Custom automation</option><option>Business website</option><option>Let's explore the possibilities</option></select></label>
-<label class="wide">Business type or requirements (optional)<textarea rows="3" maxlength="1800" name="message" placeholder="e.g. A bakery in Cebu with two counters"></textarea></label>
+<label class="wide">Requirements (optional)<textarea rows="3" maxlength="1800" name="message" placeholder="e.g. We use Android tablets and need help checking our USB printer."></textarea></label>
 <input name="website" tabindex="-1" autocomplete="off" hidden>
 <small class="wide">We save your inquiry in our private sales inbox for follow-up. Please leave out passwords and payment details.</small>
 <button class="btn wide">Send inquiry <i data-lucide="arrow-right"></i></button>

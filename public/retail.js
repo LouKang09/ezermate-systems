@@ -319,7 +319,7 @@ async function membersPage(token){
  const data=await api('/members');
  if(token!==version)return;
  memberList=data;
- content().innerHTML=page('Customers','Customer history and rewards across your business',task('import-members','Import CSV')+' '+opButton('new-member','+ New customer','class="primary"'))+
+ content().innerHTML=page('Customers','Customer history and rewards across your business',rowTools(task('import-members','Import CSV'),opButton('new-member','+ New customer','class="primary"')))+
  `<div class="metrics">
  ${cell('Members',data.length)}${cell('Repeat customers',data.filter(m=>m.visits>1).length,'Two or more purchases')}
  ${cell('Available points',data.reduce((s,m)=>s+Math.max(0,Number(m.points)),0),'Across all branches')}</div>
@@ -331,7 +331,7 @@ async function membersPage(token){
 }
 function showMembers(term){
  const rows=memberList.filter(m=>[m.name,m.code,m.contact,...Object.values(m.profile||{})].some(s=>s.toLowerCase().includes(term.toLowerCase())));
- R('#member-rows').innerHTML=rows.length?table(['Name','Member ID','Contact','Visits','Net spend','Points','Last visit',''],rows.map(m=>[esc(m.name),esc(m.code),esc(m.contact||'—'),m.visits,money(m.spent),m.points,esc(localDate(m.last_visit)),opButton('history','History','data-id="'+m.id+'"')+' '+opButton('edit-member','Edit','data-id="'+m.id+'"')])):empty('No matching customers.');
+ R('#member-rows').innerHTML=rows.length?table(['Name','Member ID','Contact','Visits','Net spend','Points','Last visit',''],rows.map(m=>[esc(m.name),esc(m.code),esc(m.contact||'—'),m.visits,money(m.spent),m.points,esc(localDate(m.last_visit)),rowTools(opButton('history','History','data-id="'+m.id+'"'),opButton('edit-member','Edit','data-id="'+m.id+'"'))])):empty('No matching customers.');
 }
 async function shiftsPage(token){
  const data=await api('/shifts'+query({branch}));

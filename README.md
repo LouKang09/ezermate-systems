@@ -8,7 +8,7 @@ The POS playground uses sample products and processes no real orders or payments
 
 ## Sales and quotations
 
-- In Admin Control, open Sales Inquiries and select Website pricing. Publish a positive monthly amount and its scope, or clear the amount for quote-only pricing. Both fields are public. Browser refresh fetches the latest offer.
+- In Admin Control, select Website pricing on the Dashboard or under Sales Inquiries. Ezermate Pro describes the retail POS feature set. Existing access, fees and plan assignments stay unchanged. The Pro description can be inserted into the public scope or an individual quote. Publish a positive monthly amount and its scope, or clear the amount for quote-only pricing. Both fields are public. Browser refresh fetches the latest offer.
 - Open a website inquiry to set a private fee, setup cost, scope and validity date. Saving creates a numbered revision and marks the lead Quoted. Copy or print the quotation to share it manually. Previous revisions stay private. Won and Closed inquiries must be reopened for editing.
 - A quote never changes access or bills a customer. Trial applications appear in New Account Applications. After manual identity confirmation and approval, manage the subscription in Account Directory. Choose TRIAL with blank expiry for 30 days. Confirm payments separately and enter the agreed fee and paid expiry when activating.
 - Owners can open the Dashboard for setup steps, download filtered sales summaries and contact sales for renewal.

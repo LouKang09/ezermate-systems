@@ -91,8 +91,8 @@ button[aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 5p
 .section{padding-block:clamp(64px,7vw,110px)}
 h2{font-size:clamp(2rem,3.6vw,3.4rem);letter-spacing:-.055em;line-height:1.08;margin:14px 0 22px}
 h3{font-size:1.32rem;letter-spacing:-.036em;line-height:1.3}
-.benefits,.plans,.split{display:grid;gap:var(--gap)}
-.benefits,.plans{grid-template-columns:repeat(3,1fr);margin-top:44px}
+.benefits,.split{display:grid;gap:var(--gap)}
+.benefits{grid-template-columns:repeat(3,1fr);margin-top:44px}
 article>svg,.roles svg{background:#eaf2ff;color:var(--blue);width:50px;height:50px;padding:12px;border-radius:15px;margin-bottom:20px}
 article p,.roles p{margin-top:10px}
 .split{grid-template-columns:.9fr 1.1fr}
@@ -105,11 +105,7 @@ article p,.roles p{margin-top:10px}
 .roles>div+div{margin-top:24px;padding-top:24px;border-top:1px solid #334675}
 .roles svg{background:#223d76;color:#b3d1ff}
 .roles p{margin-top:4px}
-.plans{gap:18px}
-.plans article{border:1px solid var(--rule);border-radius:20px;padding:clamp(20px,2.3vw,36px);display:flex;flex-direction:column}
-.plans article:first-child,#contact{background:var(--light)}
-.plans p{margin-bottom:26px}
-.plans a{margin-top:auto}
+#contact{background:var(--light)}
 #faq{border-top:1px solid var(--rule)}
 details{border-bottom:1px solid var(--rule);padding:19px 0}
 summary{list-style:none;font-weight:700;display:flex;justify-content:space-between;gap:12px;font-size:1.09rem}
@@ -144,7 +140,7 @@ footer b{margin-right:auto}
  h1{font-size:clamp(3rem,7.6vw,4.75rem)}
  em br{display:none}
  .ctas,.eyebrow{justify-content:center}
- .plans,.benefits{grid-template-columns:1fr}
+ .benefits{grid-template-columns:1fr}
  #products img{height:60px}
  #products button{font-size:.85rem}
  .benefits{gap:32px}
@@ -206,3 +202,46 @@ footer b{margin-right:auto}
 }
 #price{font-size:1.27rem;color:var(--blue);margin-top:10px}
 #scope{white-space:pre-line;overflow-wrap:anywhere}
+
+/* One retail subscription, with optional project work quoted separately. */
+#pricing{padding-block:clamp(50px,5vw,82px)}
+#pricing h2{margin-bottom:14px}
+.pro-lede{max-width:70ch;font-size:1.08rem}
+.pro-panel{margin-top:32px;border:1px solid var(--rule);border-radius:24px;display:grid;grid-template-columns:minmax(320px,.82fr) minmax(0,1.28fr);box-shadow:0 12px 36px #163d850a;overflow:hidden}
+.pro-offer,.includes{padding:clamp(24px,3vw,44px);min-width:0}
+.pro-offer{background:var(--light);border-right:1px solid var(--rule)}
+.plan-name,.inclusion-title,.project-link,.includes summary{display:flex;align-items:center;gap:14px}
+.plan-name svg{width:44px;height:44px;padding:10px;border-radius:13px;background:var(--blue);color:white}
+.plan-name h3{font-size:1.55rem}
+.billing-label{margin:30px 0 4px;color:var(--body);font-size:.94rem;font-weight:600}
+#pricing #price{display:block;font-weight:760;color:var(--ink);font-size:clamp(1.65rem,2.35vw,2.25rem);line-height:1.15;letter-spacing:-.047em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:0}
+#pricing #scope{font-size:.98rem;line-height:1.6;margin:15px 0 24px;white-space:pre-line}
+.pro-actions{display:grid;gap:11px}
+.pro-actions a{padding-inline:12px;min-height:50px;text-align:center}
+.pro-offer small{display:block;color:var(--body);font-size:.85rem;margin-top:18px}
+.inclusion-title,.project-link{justify-content:space-between;flex-wrap:wrap}
+.inclusion-title{margin-bottom:14px}
+.inclusion-title button{font-size:.88rem;color:var(--blue);font-weight:680;min-height:40px}
+.includes details{padding:0}
+.includes details:last-child{border:0}
+.includes summary{font-weight:640;justify-content:flex-start;min-height:58px;line-height:1.4;font-size:1rem;padding-block:12px}
+.includes summary:after{margin-left:auto;font-size:1.26rem}
+.includes summary svg{color:var(--blue);width:21px;height:21px}
+.includes details p{margin:0 0 18px 35px;line-height:1.6;font-size:.96rem}
+.project-link{padding-top:22px;font-size:.96rem}
+.project-link strong{color:var(--ink)}
+.project-link a{margin-top:0}
+#inquiry-form :is(select,input){min-height:48px}
+#inquiry-form select{line-height:1.4}
+@media(max-width:820px){
+ .pro-panel{grid-template-columns:minmax(0,1fr);border-radius:18px}
+ .pro-offer{border-right:0;border-bottom:1px solid var(--rule)}
+ .pro-offer,.includes{padding:clamp(16px,5vw,30px)}
+ .billing-label{margin-top:22px}
+ .inclusion-title{gap:4px 12px}
+ .includes h3{font-size:1.19rem}
+ .includes summary{gap:10px}
+ .includes details p{margin-left:0}
+ .pro-actions a{font-size:.95rem}
+ .pro-lede{font-size:1rem}
+}

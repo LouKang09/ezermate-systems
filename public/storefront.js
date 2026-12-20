@@ -120,13 +120,24 @@
   const revealPlans=()=>{if(location.hash==='#donmac') $('donmac').open=true;};
   window.addEventListener('hashchange',revealPlans);
   revealPlans();
+  const panels=[...document.querySelectorAll('#pricing details')];
+  const expand=$('expand-pro');
+  const sync=()=>{expand.textContent=panels.every(p=>p.open)?'Collapse all':'Expand all'};
+  expand.hidden=false;
+  expand.onclick=()=>{
+    const open=!panels.every(p=>p.open);
+    panels.forEach(p=>p.open=open);
+    sync();
+  };
+  panels.forEach(p=>p.addEventListener('toggle',sync));
   const form=$('inquiry-form');
   form.onsubmit=async e=>{
     e.preventDefault();
     const button=form.querySelector('button');
     if(button.disabled) return;
     const data=Object.fromEntries(new FormData(form));
-    data.message='Branches: '+data.branches+'\n'+data.message;
+    data.message=['Branches: '+data.branches,data.industry&&'Business type: '+data.industry,
+      data.counters&&'Counters: '+data.counters,data.service==='POS & sales management'&&'Plan interest: Ezermate Pro',data.message].filter(Boolean).join('\n');
     data.saveInquiry=true;
     button.disabled=true;
     $('status').textContent='Sending…';

@@ -248,3 +248,116 @@ button:hover:not(:disabled){background:color-mix(in srgb,var(--white) 94%,var(--
  body>.receipt-print.roll-58{width:48mm;font-size:6.85pt}
  body>.receipt-print.roll-80{width:72mm;font-size:7.9pt}
 }
+/* Keep controls reachable at the width of their panel, including in dialogs. */
+.row-tools,.next-steps>div{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.row-tools button,.records td button,.shell .records td .op-tools button{min-height:36px;line-height:1.35;padding:8px 12px;font-size:.86rem}
+.row-tools button,.records .commands button{white-space:nowrap}
+.row-tools .caution,button.caution{color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,white)}
+button.caution:hover{background:#fff1f2;color:#9f1239}
+.records td .op-tools,.records td .row-tools{gap:8px}
+.records .commands .row-tools{flex-wrap:nowrap}
+.records td small,.records td strong{display:block;overflow-wrap:anywhere}
+.records td small{margin-top:4px;line-height:1.45}
+.records td .pill{margin-block:3px;max-width:100%;white-space:normal}
+.records td strong{font-weight:650}
+.records{container:records / inline-size;min-width:0;width:100%}
+.records.tablewrap table :is(th,td){white-space:normal;line-height:1.45;overflow-wrap:anywhere;text-align:left;vertical-align:middle}
+.records.tablewrap table .commands{width:1%;text-align:right}
+.records td .row-tools,.records td.commands .op-tools{justify-content:flex-end}
+.records .studio-sort{white-space:normal}
+.records .item-label{min-width:0;overflow-wrap:anywhere}
+.records .item-label b{white-space:normal}
+#account-table,.admin-toolbar label,.admin-dialog form,.admin-dialog form>*,
+.shell .content>*:not(dialog),.grid label,.admin-dialog .pagehead h2,.pagehead>div{min-width:0}
+#account-table td:first-child:not(.commands){width:26%}
+#account-table .records td strong{font-size:.94rem}
+.admin-dialog form:not(#hardware-form),.card form:is([data-form=user],[data-form=branch],[data-form=expense],[data-form=stock]){display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.admin-dialog form>.grid,.shell .card form>.grid{align-items:end;gap:16px 14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.admin-dialog .pagehead{align-items:flex-start;margin-bottom:20px}
+.admin-dialog .pagehead>button{flex:none;width:40px;height:40px;padding:0}
+.admin-dialog label,.card form>.grid label,.admin-toolbar label{line-height:1.4;gap:7px}
+.admin-dialog label:not(.check):not(.pick)>:is(input:not([type=checkbox]):not([type=radio]),select,textarea),.shell .grid label :is(input:not([type=checkbox]),select),.admin-toolbar :is(input,select){min-width:0;width:100%;max-width:100%;min-height:43px;font-size:.95rem;font-weight:450}
+.admin-dialog textarea{line-height:1.55;resize:vertical}
+.admin-dialog form>p,.admin-dialog .op-error:empty{margin:0}
+.admin-dialog .op-error:empty{display:none}
+.admin-dialog form>.form-actions,.shell .card form>.grid+.form-actions{align-items:center;gap:10px;margin:0;padding-top:4px}
+.admin-dialog form>.form-actions button{min-height:42px;line-height:1.35}
+.admin-toolbar{margin-bottom:16px}
+.admin-toolbar .ez-search{width:100%;min-width:0}
+.admin-toolbar label:last-child:not(:first-child){flex-basis:225px}
+.admin-pagination button,.shell .section-line>button{min-height:40px}
+.admin-dialog :is(.notice,.lead-body,p),.admin-shell h2,.admin-shell .pagehead,.admin-dialog summary{overflow-wrap:anywhere}
+.admin-dialog form .check,.shell .admin-toolbar .check{display:flex;align-items:center;gap:10px;line-height:1.5}
+.admin-dialog .check input[type=checkbox]{flex:none;width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--green)}
+.shell .nav-group button.active:hover{background:var(--green);color:var(--brand-on-accent,#fff)}
+.shell aside{scrollbar-width:thin}
+.shell .content .next-steps{padding:17px}
+.next-steps h2{font-size:1rem;margin:0 0 12px}
+.next-steps>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:stretch}
+.next-steps button{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:5px;padding:12px 14px;line-height:1.45;font-size:.88rem;font-weight:550}
+.next-steps button b{font-size:1.4rem;line-height:1.15;color:var(--green);font-variant-numeric:tabular-nums}
+.next-steps button span:first-of-type{grid-row:2;grid-column:1/-1}
+.next-steps button span:last-child{color:var(--green);font-size:1.15rem}
+.next-steps button:hover{border-color:var(--green);background:var(--surface-muted)}
+@container records (min-width:820px){
+ .records table .commands .op-tools{flex-wrap:nowrap}
+}
+/* Table metadata sets the same layout for static and sortable records. */
+@container records (max-width:819px){
+ .records table:is(.medium,.broad),.records table:is(.medium,.broad) tbody{display:block}
+ .records table:is(.medium,.broad):not(.sortable) thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .records table.sortable thead{display:block;background:var(--surface-muted)}
+ .records table.sortable thead tr{display:flex;flex-wrap:wrap;gap:5px;padding:10px;align-items:center}
+ .records table.sortable thead th{border:0;display:flex;align-items:center;padding:0;width:auto}
+ .records table.sortable thead th:empty{display:none}
+ .records table.sortable thead th button{border:1px solid var(--line);background:white;min-height:34px;padding:6px 9px;font-size:.84rem;border-radius:7px}
+ .records table.sortable thead th button:hover{border-color:var(--green)}
+ .records table:is(.medium,.broad) tbody tr:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 15px;padding:16px;border-bottom:1px solid var(--line)}
+ .records table:is(.medium,.broad) tbody tr:last-child{border-bottom:none}
+ .records.tablewrap table:is(.medium,.broad) tbody tr td,
+ #account-table .records table tbody tr td:first-child:not(.commands){display:block;width:auto;max-width:none;padding:0;border:0;text-align:left;min-width:0;font-size:.92rem;white-space:normal}
+ .records table:is(.medium,.broad) tbody td:before{content:attr(data-field);display:block;color:var(--muted);font-size:.8rem;line-height:1.4;font-weight:600;margin-bottom:3px}
+ .records table:is(.medium,.broad) tbody td:is(:first-child,.commands,[data-field=""]):before{display:none}
+ .records table:is(.medium,.broad) tbody td:first-child,.records table:is(.medium,.broad) tbody td.commands{grid-column:1/-1;font-weight:600}
+ .records table:is(.medium,.broad) tbody td small{max-width:none;font-weight:450}
+ .records table:is(.medium,.broad) .commands :is(.row-tools,.op-tools){justify-content:flex-start;flex-wrap:wrap}
+ .records table:is(.medium,.broad) .commands button{min-height:41px;flex:1 0 auto}
+ .records table:is(.medium,.broad) .commands>button{width:100%}
+ #item-results .records table tbody tr td:first-child{grid-column:1;grid-row:1;display:flex;align-items:center;z-index:1;justify-self:start}
+ #item-results .records table tbody tr td:nth-child(2){grid-column:1/-1;grid-row:1;padding-left:32px}
+ #item-results .records table tbody tr td:nth-child(2):before{display:none}
+ #item-results .item-label b{max-width:none}
+}
+@container records (max-width:520px){
+ .records table:is(.medium,.broad) tbody tr:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;gap:12px}
+ #account-table .records table tbody td[data-field="Contact"]{grid-column:1/-1}
+ .records .commands button{white-space:normal}
+ .records table.sortable thead th button{min-height:38px}
+}
+@media(max-width:720px){
+ .admin-toolbar{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+ .admin-pagination{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .admin-pagination span{grid-column:1/-1}
+ .admin-pagination button,.admin-dialog .form-actions button{min-height:44px}
+ .admin-dialog .form-actions button,.pagehead>.row-tools button{flex:1 1 auto}
+ .pagehead>.row-tools{width:100%}
+ .admin-dialog form>.grid{grid-template-columns:minmax(0,1fr)}
+ .next-steps>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .next-steps button:last-child{grid-column:1/-1}
+ .admin-dialog input:not([type=checkbox]):not([type=radio]),.admin-dialog select,.admin-dialog textarea{font-size:16px!important}
+}
+.scope-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.scope-tools button{font-weight:600;font-size:.9rem}
+.pricing-preview{display:grid;gap:7px;background:var(--surface-muted);border-radius:12px;border:1px solid var(--line);padding:18px}
+.pricing-preview span{font-size:.86rem;color:var(--muted)}
+.pricing-preview b{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.pricing-preview p{margin:0;white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
+#quote-total{font-weight:650;color:var(--green)}
+.plan-links{margin-top:14px;gap:16px}
+.plan-links a{font-weight:600;text-decoration:none;color:var(--green)}
+.plan-links a:hover{text-decoration:underline}
+@media(min-width:901px){.admin-shell .top-right .admin-mobile-logout{display:none}}
+@media(max-width:900px){.admin-shell .top-right>a{min-height:36px;display:flex;align-items:center;padding:3px 6px}}
+@container records (max-width:819px){
+ #item-results .records table.sortable thead th:not(:has(button,input)){display:none}
+}

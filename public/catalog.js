@@ -33,7 +33,7 @@ function catalogView(){
      const count=cat.products.filter(p=>category?p.category_id===r.id:p.details.modifiers?.includes(r.id)).length;
      const d=r.settings;
      const desc=category?count+' items':tab==='modifier'?[(d.required?'Required':'Optional'),d.multiple?'Multiple choices':'Single choice',count+' items'].join(' · '):[d.value===null?'Set at sale':d.type==='fixed'?money(d.value):d.value+'%',d.minimum?'From '+money(d.minimum):'Any ticket',d.start||'Any start',d.end||'No expiry'].join(' · ');
-     return `<section class="card rule-card"><div class="section-line"><h2>${category?thumb({},r.color):''}${esc(r.name)}</h2>
+     return `<section class="card rule-card"><div class="section-line"><h2>${category?thumb(r,r.color):''}${esc(r.name)}</h2>
        ${!category?'<span class="pill '+(!r.active?'bad':'')+'">'+(r.active?'Enabled':'Paused')+'</span>':''}</div>
        <p class="muted">${esc(desc)}</p>${tab==='modifier'?d.options.map(o=>`<div class="bill-row"><span>${esc(o.name)}</span><b>${o.price?'+'+money(o.price):'Free'}</b></div>`).join(''):''}
        <div class="op-tools">${actionBtn('edit','Edit','data-id="'+r.id+'"')}${category?actionBtn('browse','View items','data-id="'+r.id+'"'):''}</div></section>`;
@@ -86,7 +86,7 @@ function showItems(){
 function editRule(id){
  const tab=libraryState.tab,category=tab==='categories',modifier=tab==='modifier',r=(category?cat.categories:cat.rules).find(x=>x.id===id),d=r?.settings||{};
  const option=o=>`<div class="choice-row">${box('choice','Option',o.name,'text','required maxlength="60"')}${cashBox('price','Add ₱',(o.price||0)/100,'required')}${cashBox('cost','Cost ₱',(o.cost||0)/100,'required')}<div class="move-choice"><button type="button" aria-label="Move up" data-up>↑</button><button type="button" aria-label="Move down" data-down>↓</button><button type="button" aria-label="Remove option" data-remove>×</button></div></div>`;
- const body=box('name','Name',r?.name,'text','required maxlength="80"')+(category?box('color','Category color',r?.color||'#176cbd','color')+categoryPalette():
+ const body=box('name','Name',r?.name,'text','required maxlength="80"')+(category?box('color','Category color',r?.color||'#176cbd','color')+categoryPalette()+artPicker('category'):
   tick('active','Enabled',r?.active!==false)+(modifier?`<div class="op-tools">${tick('required','Require a choice',d.required)}${tick('multiple','Allow multiple options',d.multiple)}</div>
   <div id="option-set">${(d.options||[{},{}]).map(option).join('')}</div><button type="button" id="append-option">+ Add option</button>
   <p class="small muted">Option price and cost apply per unit. Use tracked add-ons for items with their own stock.</p>`:
@@ -96,10 +96,12 @@ function editRule(id){
   <div class="editor-grid">${box('start','Starts',d.start,'date')}${box('end','Ends',d.end,'date')}</div><p class="small muted">Optional dates use Philippine time. Only one discount applies per ticket.</p>`));
  const dlg=retailDialog((r?'Edit ':'Add ')+(category?'category':tab),body,async (b,f)=>{
    const options=modifier?[...f.querySelectorAll('.choice-row')].map(row=>({name:R('[name=choice]',row).value,price:cents(R('[name=price]',row).value),cost:cents(R('[name=cost]',row).value)})):undefined;
-   const payload=category?{name:b.name,color:b.color,id}:{id,kind:tab,revision:r?.revision,name:b.name,active:!!b.active,required:!!b.required,multiple:!!b.multiple,options,type:b.type,restricted:!!b.restricted,value:b.value===''?null:b.type==='percent'?Number(b.value):cents(b.value),minimum:cents(b.minimum),start:b.start,end:b.end};
+   if(f.querySelector('[data-working]'))throw Error('Wait for the image to finish.');
+   const payload=category?{name:b.name,color:b.color,id,photo:categoryArt()}:{id,kind:tab,revision:r?.revision,name:b.name,active:!!b.active,required:!!b.required,multiple:!!b.multiple,options,type:b.type,restricted:!!b.restricted,value:b.value===''?null:b.type==='percent'?Number(b.value):cents(b.value),minimum:cents(b.minimum),start:b.start,end:b.end};
    await api(category?'/categories':'/rules',r?'PATCH':'POST',payload);
    await reload();toast('Saved '+b.name);
  });
+ const categoryArt=category?bindArtwork(dlg,'category',r?.photo,R('[name=name]',dlg)):null;
  if(modifier){
    R('#append-option').onclick=()=>R('#option-set').insertAdjacentHTML('beforeend',option({}));
    dlg.onclick=e=>{
@@ -128,6 +130,7 @@ function editItem(key,copy=false){
  ${box('name','Item name',p?.name,'text','required maxlength="120" placeholder="e.g. House blend"')}
  <label>Category<select name="category" required>${opt(cat.categories,p?.category_id||libraryState.category,'Choose category')}<option value="new">+ Create category</option></select></label>
  ${box('newCategory','New category','','text','maxlength="120"')}
+ <div id="quick-art">${artPicker('quick')}</div>
  ${box('sku','SKU',p?.sku||sku(),'text','required maxlength="80"')}
  ${box('barcode','Barcode',d.barcode,'text','maxlength="80" placeholder="Scan or enter code"')}</div>
  <label>Description<textarea name="description" rows="2" maxlength="600" placeholder="Notes shown in the item details at checkout">${esc(d.description)}</textarea></label>
@@ -145,8 +148,7 @@ function editItem(key,copy=false){
  <details ${p?.extras?.length?'open':''}><summary>Separate add-on items</summary><div class="extras">${other.filter(x=>!x.details.variable&&!rulesFor(x).length&&(x.details.unit||'each')==='each'||p?.extras.includes(x.id)).map(x=>tick('extra',x.name+' · '+money(x.price_cents),p?.extras.includes(x.id),x.id)).join('')}</div></details></section>
  </div><div class="studio editor-side"><section class="card"><h2>Register preview</h2><div id="tile-preview"></div><div class="bill-row"><span>Unit margin</span><strong id="preview-margin"></strong></div>
  <div class="editor-grid">${box('color','Tile color',p?.color||'#3156cd','color')}<label>Shape<select name="shape">${optionList({square:'Square',circle:'Circle',diamond:'Diamond',hexagon:'Hexagon'},d.shape)}</select></label></div>
- <label>Photo<input type="file" accept="image/png,image/jpeg,image/webp" id="item-photo"></label>
- <button type="button" id="reset-photo">Remove photo</button></section>
+ ${artPicker('item')}</section>
  <section class="card"><div role="alert" class="op-error"></div><button class="primary" type="submit">Save item</button>
  <button type="submit" value="variant">Save & add variant</button>${actionBtn('cancel','Cancel')}</section></div></form>`;
  const form=R('#item-editor'),el=form.elements,notice=R('.op-error',form);
@@ -162,7 +164,7 @@ function editItem(key,copy=false){
    el.unit.disabled=bundle;
    const price=el.price.value,variable=price==='';
    R('#preview-margin').textContent=variable?'Variable':marginPct(cents(price),cents(el.cost.value),cents(el.rate.value));
-   R('#reset-photo').hidden=!photo;
+   R('#quick-art').hidden=!isNew;
    R('#tile-preview').innerHTML=`<div class="merch" style="--item:${esc(el.color.value)}">${thumb({photo,shape:el.shape.value},el.color.value)}
     <strong>${esc(el.namedItem('name').value||'Your item')}</strong><span>${variable?'Price at sale':money(cents(price))} / ${el.unit.value}</span></div>`;
  }
@@ -170,25 +172,19 @@ function editItem(key,copy=false){
  form.onchange=update;
  R('#more-parts').onclick=()=>{R('#component-list').insertAdjacentHTML('beforeend',part());update()};
  form.onclick=e=>{if(e.target.hasAttribute('data-remove')){e.target.closest('.part-row').remove();update()}};
- R('#reset-photo').onclick=()=>{photo='';R('#item-photo').value='';update()};
- R('#item-photo').onchange=async e=>{
-   if(!e.target.files.length)return;
-   form.dataset.loading='1';
-   try{photo=await EzAppearance.encodeLogo(e.target.files[0]);update();notice.textContent=''}
-   catch{notice.textContent='Select a smaller PNG, JPEG or WebP photo.'}
-   finally{delete form.dataset.loading}
- };
+ const quickArt=bindArtwork(form,'quick','',el.newCategory);
+ bindArtwork(form,'item',photo,el.namedItem('name'),value=>{photo=value;update()});
  update();
  form.onsubmit=async e=>{
    e.preventDefault();
-   if(form.dataset.loading||form.working)return;
+   if(form.querySelector('[data-working]')||form.working)return;
    const variant=e.submitter?.value==='variant',b=fields(form),data=new FormData(form);
    notice.textContent='';form.working=true;
    try{
      if(variant&&!b.group.trim())throw Error('Enter a shared variant group first.');
      if(b.inventory==='recipe'&&!recipe().length)throw Error('Choose a component for this bundle.');
      if(b.category==='new'){
-       await api('/categories','POST',{name:b.newCategory,color:b.color});
+       await api('/categories','POST',{name:b.newCategory,color:b.color,photo:quickArt()});
        await loadCatalog();b.category=cat.categories.find(x=>x.name===b.newCategory.trim()).id;
        el.category.add(new Option(b.newCategory,b.category));el.category.value=b.category;update();
      }

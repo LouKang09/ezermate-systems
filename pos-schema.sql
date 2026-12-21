@@ -246,3 +246,23 @@ CREATE INDEX IF NOT EXISTS ez_message_thread ON ez_messages(workspace_id,channel
 CREATE TABLE IF NOT EXISTS ez_stock_digest(
  workspace_id uuid REFERENCES ez_workspaces(id), day date, PRIMARY KEY(workspace_id,day)
 );
+
+-- Guide receipts follow the signed-in employee across registers.
+ALTER TABLE ez_users ADD COLUMN IF NOT EXISTS guide_steps text[] NOT NULL DEFAULT '{}';
+ALTER TABLE ez_categories ADD COLUMN IF NOT EXISTS photo text NOT NULL DEFAULT '';
+ALTER TABLE ez_branches ADD COLUMN IF NOT EXISTS monthly_goal bigint NOT NULL DEFAULT 0;
+DO $upgrade$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ez_workspaces'::regclass AND conname='ez_workspaces_status_check' AND pg_get_constraintdef(oid) NOT LIKE '%FREE%') THEN
+  ALTER TABLE ez_workspaces DROP CONSTRAINT ez_workspaces_status_check,
+    ADD CONSTRAINT ez_workspaces_status_check CHECK(status IN ('PENDING','FREE','TRIAL','PAID','UNPAID','HOLD'));
+ END IF;
+END $upgrade$;
+-- Tombstones prevent another open tab replaying a reconciled pending ticket.
+CREATE TABLE IF NOT EXISTS ez_cash_review (
+ workspace_id uuid NOT NULL, request_id uuid NOT NULL, cashier_id uuid NOT NULL, branch_id uuid NOT NULL,
+ amount_cents bigint NOT NULL, note text NOT NULL, reviewed_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id, request_id),
+ FOREIGN KEY(workspace_id,cashier_id) REFERENCES ez_users(workspace_id,id),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id)
+);

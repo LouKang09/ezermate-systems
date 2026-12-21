@@ -38,7 +38,7 @@ export function operations(deps){
   need(Object.hasOwn(reads,scope)&&/^Bearer ez_[0-9a-f]{64}$/.test(key),'Invalid connection',401);
   const app=(await q(`SELECT w.*,a.id app_id,a.scopes FROM ez_apps a JOIN ez_workspaces w ON a.workspace_id=w.id
     WHERE a.digest=$1 AND a.expires_at>now() AND NOT a.revoked`,[hash(key.slice(7))])).rows[0];
-  need(app&&active(app)&&app.scopes.includes(scope),'Connection unavailable',403);
+  need(app&&active(app)&&app.status!=='FREE'&&app.scopes.includes(scope),'Connection unavailable',403);
   await q('UPDATE ez_apps SET last_used=now() WHERE id=$1',[app.app_id]);
   return (await q(reads[scope],[app.id])).rows;
  }
@@ -107,6 +107,7 @@ export function operations(deps){
    owner(u);
    return register.locked(w,async(db,{preferences:old})=>{
     const prefs=Object.fromEntries(flags.map(k=>[k,b[k]===true]));
+    need(u.tier!=='Free'||!prefs.clock||old.clock,'Time clock requires Pro',403);
     prefs.payments=['CASH','GCASH','CARD','OTHER'].filter(k=>b[k]===true);
     need(prefs.payments.length,'Enable at least one payment type');
     prefs.footer=optional(b.footer,160);

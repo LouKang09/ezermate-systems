@@ -73,7 +73,7 @@ function priced(i){
  return {invalid,p,mods,unitPrice,amount:Math.round(unitPrice*Math.round(i.qty*1000)/1000)};
 }
 function shortage(entries){
- const demand=new Map();
+ const demand=cashReservations();
  for(const [key,n] of entries){
    const p=productBy(key.split('_')[0]);
    if(!p?.active)return true;
@@ -200,11 +200,12 @@ function renderPos(){
  const tender=state.tender??(total/100).toFixed(2);
  const oldScroll=R('.ticket-items')?.scrollTop||0;
  content().innerHTML=`<div class="register-head"><div><h1>Point of Sale</h1><button class="shift-link" ${prefs.shifts===false?"hidden":""} data-view="shifts">${currentShift?'● Shift open':'Open shift'} →</button></div>
- <div class="op-tools">${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
+ <div class="op-tools"><button type="button" data-queue-status>Pending cash</button>${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
  <button data-view="account" data-action="printer-settings">Printer settings</button></div></div>
+ <div id="connection-note" hidden></div>
  <div class="register-layout">
  <section class="shop"><input type="search" id="product-search" aria-label="Search products or scan SKU" placeholder="Search items or scan SKU + Enter" value="${esc(search)}" autocomplete="off">
- <div class="categories">${[{id:'',name:'All items'},...cat.categories].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${esc(c.name)}</button>`).join('')}</div>
+ <div class="categories">${[{id:'',name:'All items'},...cat.categories].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${c.photo?thumb(c,c.color):""}${esc(c.name)}</button>`).join('')}</div>
  ${prefs.warn&&cat.products.some(noStock)?'<details><summary>Unavailable items · '+cat.products.filter(noStock).length+'</summary>'+cat.products.filter(noStock).map(x=>esc(x.name)).join(', ')+'</details>':''}
  <div id="merch" class="tiles">${tileList()}</div></section>
  <section class="card register-ticket" id="current-ticket">
@@ -227,6 +228,7 @@ function renderPos(){
  <button class="primary charge" ${!cart.size||invalid?'disabled':''}>Checkout · ${money(total)}</button></form>
  </section></div>
  ${qty?opButton('jump','View ticket · '+qty+' &nbsp; '+money(total),'class="primary ticket-jump"'):''}`;
+ paintQueue();
  R('.ticket-items').scrollTop=oldScroll;
  const jump=R('.ticket-jump');
  if(jump&&window.IntersectionObserver){
@@ -349,11 +351,12 @@ async function shiftsPage(token){
  h.ended?`<span class="pill ${Number(h.counted)!==Number(h.expected)?'bad':''}">${money(h.counted-h.expected)}</span>`:'—',opButton('shift-detail','Details','data-id="'+h.id+'"')])):empty('No shifts yet.')}</section>`;
 }
 function shiftForm(kind){
+ if(['open','close'].includes(kind)&&pendingCash().length)return showQueue();
  const h=currentShift,request=crypto.randomUUID(),title={open:'Open shift',close:'Close shift',in:'Pay in',out:'Pay out'}[kind];
  const d=retailDialog(title,amountBox('amount',kind==='open'?'Opening float (PHP)':kind==='close'?'Counted cash (PHP)':'Amount (PHP)','',['in','out'].includes(kind) ? 0.01 : 0)+
  (kind==='open'?'':memoBox(kind==='close'?'Closing note (optional)':'Reason',kind!=='close'))+
  (kind==='close'?`<p>Expected ${money(h.expected)} · Difference <strong id="difference">—</strong></p>`:''),
- async b=>{await api('/shifts','POST',{request,kind,shift:h?.id,amount:cents(b.amount),expected:h?.expected,note:b.note});await render()},title);
+ async b=>{if(['open','close'].includes(kind)&&pendingCash().length)throw Error('Sync pending cash first');await api('/shifts','POST',{request,kind,shift:h?.id,amount:cents(b.amount),expected:h?.expected,note:b.note});await render()},title);
  if(kind==='close')R('[name=amount]',d).oninput=e=>R('#difference',d).textContent=money(cents(e.target.value)-Number(h.expected));
 }
 function shiftDetail(h){
@@ -372,7 +375,7 @@ async function ledgerPage(token){
  const data=await api('/sales'+query({branch}));
  if(token!==version)return;
  ledger=data;
- content().innerHTML=page('Transactions','Latest 200 receipts · '+(isAdmin()?'selected branches':'your own sales'),opButton('refresh','Refresh'))+
+ content().innerHTML=page('Transactions','Latest 200 receipts · '+(isAdmin()?'selected branches':'your own sales'),'<div class="op-tools">'+(isAdmin()?'<button data-cash-history>Cash reconciliations</button>':'<button data-queue-status>Pending cash</button>')+opButton('refresh','Refresh')+'</div>')+
  `<section class="card"><div class="section-line"><input type="search" id="ledger-search" placeholder="Receipt, payment reference or cashier" aria-label="Search receipts">
  <select id="ledger-type" aria-label="Transaction filter"><option value="">All receipts</option><option value="returns">Refunded</option><option>CASH</option><option>GCASH</option><option>CARD</option><option>OTHER</option></select></div>
  <div id="ledger-body"></div></section>`;
@@ -462,7 +465,7 @@ function dashboard(r,states){
  ${EzAppearance.chart(r.branches,'branch_name','collected','bar','Collected by branch',['bar','donut'])}</section>
  <section class="card"><h2>Category mix</h2>${EzAppearance.chart(r.categories,'category_name','collected','donut','Gross before returns',['donut','bar'])}</section></div>`;
  content().innerHTML=page(overview?'Dashboard':'Sales reports',period[0]+' · Philippine time',
- `<div class="op-tools"><button data-action="refresh">↻ Refresh</button><button id="download-summary" class="primary">Download sales CSV</button></div>`)+
+ `<div class="op-tools sales-tools"><button data-action="refresh">↻ Refresh</button><button id="download-summary" class="primary">Download sales CSV</button></div>`)+
  (overview?renewalPrompt()+(states?setupGuide(states):''):'')+
  `<div class="card range-bar">${dates()}</div>
  <div class="metrics metrics-four">

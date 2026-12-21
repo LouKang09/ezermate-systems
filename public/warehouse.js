@@ -47,6 +47,10 @@ async function warehouseView(ticket){
  ${orders?`<section class="card"><div class="section-line"><h2>Suppliers · ${vendors.length}</h2>${task('vendor','+ Add supplier')}</div>
  ${vendors.length?`<details><summary>View directory</summary>${table(['Name','Contact','Orders'],vendors.map(v=>[esc(v.name),esc(v.contact),docs.filter(d=>d.supplier===v.id).length]))}</details>`:''}</section>`:''}
  <section class="card"><div class="section-line"><h2>${orders?'Purchase & transfer orders':'Stock records'}</h2><input type="search" placeholder="Search records or items"></div><div class="results"></div></section>`;
+ if(user.tier==='Free'){
+   R('.action-grid',el).outerHTML=lockedPanel('Pro','Create purchase orders, stock counts, batches and transfers. You can finish existing records or adjust stock in Balances.');
+   R('[data-task=vendor]',el)?.remove();
+ }
  drawIcons();
  function show(s){
   const results=list.filter(x=>[x.id,x.kind,x.creator,supplier(x),x.note,x.state,...x.lines.map(l=>l.name+' '+l.sku)].join(' ').toLowerCase().includes(s.toLowerCase()));

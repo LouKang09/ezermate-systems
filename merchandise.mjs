@@ -1,5 +1,10 @@
 import {randomUUID} from 'node:crypto';
 
+export function validArtwork(image){
+ return typeof image==='string'&&image.length<=48000&&(!image||
+  /^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)||
+  /^\/items\/(banana|billed-cap|bread|bubble-tea|canned-food|chocolate-bar|cookie|croissant|cup-with-straw|egg|glass-of-milk|handbag|hot-beverage|running-shoe|shortcake|socks|sunglasses|t-shirt)\.svg$/.test(image));
+}
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(new Date());
 export function merchandise({need,id,str,integer,admin,color,locked,q}){
  const text=(v,n)=>typeof v==='string'&&v.trim()?str(v,n):'';
@@ -32,7 +37,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    const d=b.details??old?.details??{},unit=d.unit||'each',barcode=text(d.barcode,80);
    need(['each','kg','g','L','ml','m'].includes(unit),'Invalid unit');
    const photo=d.photo||'';
-   need(typeof photo==='string'&&photo.length<=48000&&(!photo||/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(photo)),'Use a smaller product photo');
+   need(validArtwork(photo),'Choose a built-in icon or smaller photo');
    const extras=ids(b.extras??old?.extras,30),modifiers=ids(d.modifiers,15);
    const recipe=list(d.recipe||[],30).map(o=>({product:id(o.product),qty:quantity(o.qty)}));
    need(!recipe.length||(!b.track&&unit==='each'&&new Set(recipe.map(o=>o.product)).size===recipe.length),'Bundles use individual components and sell by piece');

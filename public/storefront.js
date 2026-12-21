@@ -102,8 +102,12 @@
   }
   document.addEventListener('click',e=>{
     menu(!!e.target.closest('#menu') && !$('nav').classList.contains('open'));
-    const intent=e.target.closest('[data-intent]');
-    if(intent) $('inquiry-form').elements.service.value=intent.dataset.intent;
+    const intent=e.target.closest('[data-intent],[data-plan]');
+    if(intent){
+      form.elements.service.value=intent.dataset.intent||'POS & sales management';
+      form.elements.interest.value=intent.dataset.plan||'Help me choose';
+      showInterest();
+    }
   });
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape') return;
@@ -131,13 +135,17 @@
   };
   panels.forEach(p=>p.addEventListener('toggle',sync));
   const form=$('inquiry-form');
+  const showInterest=()=>$('plan-interest').style.display=form.elements.service.value==='POS & sales management'?'':'none';
+  form.elements.service.onchange=showInterest;
+  form.addEventListener('reset',()=>requestAnimationFrame(showInterest));
+  showInterest();
   form.onsubmit=async e=>{
     e.preventDefault();
     const button=form.querySelector('button');
     if(button.disabled) return;
     const data=Object.fromEntries(new FormData(form));
     data.message=['Branches: '+data.branches,data.industry&&'Business type: '+data.industry,
-      data.counters&&'Counters: '+data.counters,data.service==='POS & sales management'&&'Plan interest: Ezermate Pro',data.message].filter(Boolean).join('\n');
+      data.counters&&'Counters: '+data.counters,data.service==='POS & sales management'&&'Plan interest: '+data.interest,data.message].filter(Boolean).join('\n');
     data.saveInquiry=true;
     button.disabled=true;
     $('status').textContent='Sending…';

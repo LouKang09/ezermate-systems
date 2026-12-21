@@ -139,6 +139,10 @@ function settingsView(){
    user.preferences=await api('/settings','PATCH',data);shell();await render();toast('Saved. Refresh open registers to load new settings.');
   }catch(e){toast(e.message)}
  };
+ if(user.tier==='Free'){
+   f.elements.clock.disabled=true;
+   f.elements.clock.closest('label').querySelector('small').textContent='New timecards require Pro. Existing staff can finish an open timecard.';
+ }
  if(tab==='more')R('#settings-panel').innerHTML=`<section class="card"><h2>Workspace shortcuts</h2><div class="op-tools">${go('branches','Stores')+go('account','Billing & subscription')+go('members','Loyalty')+go('catalog','Taxes per item')+go('users','Access rights')}</div></section>`;
  if(tab==='devices')return accessList(false);
 }
@@ -146,8 +150,8 @@ async function accessList(apps){
  const target=apps?content():R('#settings-panel'),t=version;
  const rows=await api(apps?'/apps':'/devices');if(version!==t)return;
  target.innerHTML=(apps?page('Integrations','Connect reporting or inventory apps with read-only keys'):'')+
- `<section class="card"><div class="section-line"><h2>${apps?'Connected apps & access tokens':'Trusted registers'}</h2>${task(apps?'app':'device',apps?'+ Connect app':'+ Register this browser','',true)}</div>
- <p class="small muted">${apps?'Use a Bearer token over HTTPS. Keys are shown once.':'PIN login stays on this browser for 90 days. Revoking access also stops its active PIN sessions.'}</p>
+ `<section class="card"><div class="section-line"><h2>${apps?'Connected apps & access tokens':'Trusted registers'}</h2>${apps&&user.tier==='Free'?upgradeButton('Pro'):task(apps?'app':'device',apps?'+ Connect app':'+ Register this browser','',true)}</div>
+ <p class="small muted">${apps&&user.tier==='Free'?'API keys are paused on Free. You can still revoke existing keys.':apps?'Use a Bearer token over HTTPS. Keys are shown once.':'PIN login stays on this browser for 90 days. Revoking access also stops its active PIN sessions.'}</p>
  ${rows.length?table(['Name',apps?'Read access':'Branch','Expires',apps?'Last used':'Added','Status'],rows.map(r=>[esc(r.name),apps?r.scopes.join(', '):esc(branchLabel(r.branch_id)),localDate(r.expires_at),localDate(apps?r.last_used:r.created_at),r.revoked?'Revoked':Date.parse(r.expires_at)<Date.now()?'Expired':task(apps?'revoke-app':'revoke-device','Revoke',r.id)])):empty(apps?'No connected apps':'No browsers registered')}
  </section>${apps?`<section class="card"><h2>API reference</h2><p>GET · Authorization: Bearer &lt;token&gt;</p>${['items','stock','sales'].map((k,i)=>`<p><code>/api/pos/connect/${k}</code> · ${['SKU, item, price in centavos and status','Recorded balances and reorder levels','Latest 1,000 payments with refund dates'][i]}</p>`).join('')}</section>`:''}`;
 }
@@ -201,7 +205,7 @@ function thread(target,channel,workspace){
 }
 function helpView(){
  const tab=opsTab||'guides';
- content().innerHTML=page('Help','Guides and conversations')+fileTabs({guides:'Help center',team:'Team community',support:'Support chat'},tab,'ops-tab')+'<section class="card" id="help-panel"></section>';
+ content().innerHTML=page('Help','Guides and conversations','<button type="button" class="primary" data-tour>Replay guide</button>')+fileTabs({guides:'Help center',team:'Team community',support:'Support chat'},tab,'ops-tab')+'<section class="card" id="help-panel"></section>';
  const el=R('#help-panel');
  if(tab!=='guides'){
   el.innerHTML='<p class="small muted">'+(tab==='team'?'Visible only to this business.':'Shared with your team and Ezermate support. Replies appear here when staff respond. Never share passwords or PINs.')+'</p><div></div>';
@@ -226,7 +230,7 @@ async function clockView(ticket){
  const active=records.find(r=>r.user_id===user.id&&!r.ended);
  const rows=records.map(r=>[r.name,localDate(r.started),r.ended?localDate(r.ended):'On duty',r.hours]);
  const cols=['Employee','Clock in','Clock out','Hours'];
- content().innerHTML=page('Time clock',active?'On duty since '+localDate(active.started):'You are clocked out',task('punch',active?'Clock out':'Clock in',active?.id,true))+
+ content().innerHTML=page('Time clock',active?'On duty since '+localDate(active.started):'You are clocked out',user.tier==='Free'&&!active?upgradeButton('Pro'):task('punch',active?'Clock out':'Clock in',active?.id,true))+
  `<section class="card"><div class="section-line"><h2>Timecards · latest 1,000</h2><button id="save-hours">Export CSV</button></div>
  ${rows.length?table(cols,rows.map(row=>row.map(esc))):empty('No hours recorded yet')}</section>`;
  R('#save-hours').onclick=()=>downloadRows([cols,...rows],'timecards.csv');
@@ -261,7 +265,7 @@ document.addEventListener('click',async e=>{
   if(btn.dataset.opsTab){opsTab=btn.dataset.opsTab;return await render()}
   if(btn.dataset.swatch){R('#retail-dialog [name=color]').value=btn.dataset.swatch;return}
   switch(btn.dataset.task){
-   case 'login-pin':return retailDialog('Register sign-in',box('email','Employee email','','email','required')+box('pin','Six-digit PIN','','password','inputmode="numeric" pattern="[0-9]{6}" required')+'<p class="small muted">For registered browsers only.</p>',async b=>{await api('/pin','POST',b);await start()},'Sign in');
+   case 'login-pin':return retailDialog('Register sign-in',box('email','Employee email','','email','required')+box('pin','Six-digit PIN','','password','inputmode="numeric" pattern="[0-9]{6}" required')+'<p class="small muted">For registered browsers only.</p>',async b=>{await api('/pin','POST',b);R('#retail-dialog')?.close();await start()},'Sign in');
    case 'mirror':
     if(!mirrorWindow||mirrorWindow.closed)mirrorWindow=window.open('','_blank','popup,width=800,height=700');
     if(!mirrorWindow)throw Error('Allow pop-ups to show the customer display');

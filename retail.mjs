@@ -47,6 +47,11 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        need(prev.cashier_id===u.id&&prev.branch_id===br,'Invalid retry',409);
        return {...prev,newSale:false};
      }
+     need(!(await db('SELECT 1 FROM ez_cash_review WHERE workspace_id=$1 AND request_id=$2',[w,request])).rowCount,'Ticket already reconciled',409);
+     if(b.queuedBy){
+       need(b.queuedBy===u.id&&payment==='CASH'&&!b.held&&!b.member&&!b.deal&&!b.discount&&!b.redeem,'Check the original cashier and ticket',403);
+       need(b.originalShift===await activeShift(db,w,u.id,br),'Shift changed. Check the original drawer with a manager.',409);
+     }
      const prefs=settings.preferences;
      need(!prefs.payments||prefs.payments.includes(payment),'Payment method disabled. Reload your register.',409);
      const dining=prefs.dining?b.dining:null;
@@ -109,6 +114,24 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    if(action==='GET /insights')return insights({q,admin,id,need,branchFor},u,query);
    const handled=await merch.route(u,action,b);
    if(handled!==undefined)return handled;
+   if(action==='GET /cash-review'){
+     admin(u);
+     const br=await branchFor(u,query.get('branch'),true);
+     return (await q(`SELECT r.reviewed_at,r.request_id,r.amount_cents,r.note,b.name branch,u.name cashier
+       FROM ez_cash_review r JOIN ez_branches b ON b.workspace_id=r.workspace_id AND b.id=r.branch_id
+       JOIN ez_users u ON u.workspace_id=r.workspace_id AND u.id=r.cashier_id
+       WHERE r.workspace_id=$1 AND ($2::uuid IS NULL OR r.branch_id=$2) ORDER BY r.reviewed_at DESC LIMIT 100`,[w,br])).rows;
+   }
+   if(action==='POST /cash-review'){
+     need(cashier&&b.queuedBy===u.id&&b.confirmed===true,'Confirm with the original cashier',403);
+     const request=id(b.request),br=await branchFor(u,b.branch);
+     return locked(w,async db=>{
+       const sale=(await db('SELECT id,cashier_id FROM ez_sales WHERE workspace_id=$1 AND request_id=$2',[w,request])).rows[0];
+       if(sale){need(sale.cashier_id===u.id,'Wrong cashier',403);return {id:sale.id}}
+       await db('INSERT INTO ez_cash_review(workspace_id,request_id,cashier_id,branch_id,note,amount_cents) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[w,request,u.id,br,str(b.note,250),whole(b.amount)]);
+       return {reviewed:true};
+     });
+   }
    if(action==='POST /checkout')return checkout(u,b);
    if(action==='POST /returns')return refund(u,b);
    if(action==='PATCH /rights'){

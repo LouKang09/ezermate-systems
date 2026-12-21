@@ -11,7 +11,7 @@
 <link rel="preload" as="font" type="font/woff2" href="/dm-sans.woff2" crossorigin>
 <link rel="stylesheet" href="/storefront.css?v=2">
 <script defer src="/vendor/lucide.js?v=0.468.0"></script>
-<script defer src="/storefront.js?v=2"></script>
+<script defer src="/storefront.js?v=3"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -80,7 +80,7 @@
 <p id="scope">Tell us how many stores and counters you run. We’ll confirm your monthly fee in pesos and any setup costs before you subscribe.</p>
 <div class="pro-actions">
 <a class="btn" href="/pos#register">Request a 30-day trial <i data-lucide="arrow-right"></i></a>
-<a class="btn white" href="#contact" data-intent="POS &amp; sales management">Get a Pro quote <i data-lucide="arrow-down"></i></a>
+<a class="btn white" href="#contact" data-plan="Ezermate Pro" data-intent="POS &amp; sales management">Get a Pro quote <i data-lucide="arrow-down"></i></a>
 </div>
 <small>Requires internet. Use your own compatible devices. Verify GCash and card payments separately.</small>
 </article>
@@ -101,6 +101,7 @@
 <details><summary><i data-lucide="blocks"></i>Branding, support &amp; integrations</summary>
 <p>Add your logo, choose colors and customize receipt text. Contact support in the app or connect your reporting tools with read-only API keys.</p></details>
 </div></div>
+<div class="project-link"><p><strong>Choosing a plan?</strong> Free covers one branch, checkout, basic stock and a sales dashboard. Pro adds the tools above. Business adds monthly sales targets and daily goals for every branch.</p><a class="textlink" href="#contact" data-plan="Help me choose">Compare plans with us <i data-lucide="arrow-right"></i></a></div>
 <div class="project-link"><p><strong>Need something specific?</strong> We quote custom reports, delivery workflows and websites separately.</p><a class="textlink" href="#contact" data-intent="Custom automation">Discuss a project <i data-lucide="arrow-right"></i></a></div>
 </section>
 <section class="wrap split section" id="faq">
@@ -108,8 +109,8 @@
 <div class="questions">
 <details><summary>Can I try it without an account?</summary><p>Yes. Choose a shop in the <a href="#playground">demo</a> and complete a sample order. The demo resets on reload. It never charges you or changes live inventory.</p></details>
 <details><summary>Can I bring my existing data?</summary><p>Download the CSV templates in Items and Customers. Add your categories first, match the template headings and check the import preview before saving. Use Inventory to enter your opening balances.</p></details>
-<details><summary>What do I need to run the POS?</summary><p>Use an internet-connected phone, tablet or computer with a browser. Check printer and cash drawer compatibility before buying hardware. You’ll need a connection to complete a sale.</p></details>
-<details><summary>What happens when my trial ends?</summary><p>Access pauses at expiry. Contact us to confirm pricing and payment. We activate subscriptions manually and there is no automatic charge.</p></details>
+<details><summary>What do I need to run the POS?</summary><p>Use an internet-connected phone, tablet or computer with a browser. Check printer and cash drawer compatibility before buying hardware. If a connection drops on an open register, simple cash tickets can wait on that browser until they sync. Orders with kitchen routing, loyalty, discounts or digital payments require a connection. Check Pending cash before closing a shift.</p></details>
+<details><summary>What happens when my trial ends?</summary><p>Access pauses at expiry. Ask us about Free access or request a Pro or Business quote. We activate subscriptions manually and there is no automatic charge.</p></details>
 <details><summary>Does Ezermate collect GCash payments?</summary><p>You collect and verify payment separately using your own account. Your cashier records the payment method and reference in Ezermate for reporting.</p></details>
 <details><summary>Can I use a thermal printer and cash drawer?</summary><p>Choose 58 mm or 80 mm receipts. Use browser printing, a compatible USB ESC/POS printer or RawBT on Android. A matching printer-connected drawer can open on new cash sales with USB or RawBT. Test your equipment in Account before going live.</p></details>
 <details id="donmac"><summary>Looking for DonMac POS?</summary><p>DonMac is a separate franchise product with its own plans. <a href="https://donmacpos.com/">Open DonMac POS</a>.</p>
@@ -157,6 +158,7 @@
 <label>Business type<select name="industry"><option value="">Choose if relevant</option><option>Café or restaurant</option><option>Retail shop</option><option>Grocery or minimart</option><option>Services</option><option>Other</option></select></label>
 <label>Checkout counters<input type="number" min="1" max="9999" name="counters" placeholder="Total across branches"></label>
 <label class="wide">What do you need?<select name="service"><option>POS &amp; sales management</option><option>Inventory &amp; reporting</option><option>Custom automation</option><option>Business website</option><option>Let's explore the possibilities</option></select></label>
+<label class="wide" id="plan-interest">Plan interest<select name="interest"><option>Help me choose</option><option>Ezermate Free</option><option>Ezermate Pro</option><option>Ezermate Business</option></select></label>
 <label class="wide">Requirements (optional)<textarea rows="3" maxlength="1800" name="message" placeholder="e.g. We use Android tablets and need help checking our USB printer."></textarea></label>
 <input name="website" tabindex="-1" autocomplete="off" hidden>
 <small class="wide">We save your inquiry in our private sales inbox for follow-up. Please leave out passwords and payment details.</small>

@@ -34,6 +34,18 @@ def setup(request):
                          sku='Latte', price=12550, cost=5000, track=False))
     api('users', dict(branch=branch, name='Staff', role='CASHIER', email=cashier, password=password))
 
+def finish_guide(page):
+    dialog=page.locator('#walkthrough')
+    dialog.wait_for()
+    for _ in range(50):
+        button=dialog.locator('[data-next]:enabled')
+        done=button.inner_text()=='Finish'
+        button.click()
+        if done:
+            dialog.wait_for(state='detached')
+            return
+    raise AssertionError('Guide did not finish')
+
 mock = """
 window.print=()=>{};
 window.jobs=[];
@@ -53,7 +65,8 @@ const printer={
 };
 Object.defineProperty(navigator,'usb',{value:{addEventListener(){},async requestDevice(){return printer}}});
 """
-with sync_playwright() as p:
+if __name__ == '__main__':
+  with sync_playwright() as p:
     setup(p.request.new_context())
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'), args=['--disable-gpu'])
     page=browser.new_page(viewport={'width':1280,'height':900},user_agent='Mozilla/5.0 (Linux; Android 13) Chrome/125')
@@ -69,11 +82,15 @@ with sync_playwright() as p:
     page.goto(origin+'/pos')
     find=page.locator
     def click(q): find(q).click()
+    seen=set()
     def login(email):
         find('input[name=email]').fill(email)
         find('input[name=password]').fill(password)
         click('[data-form=login] .primary')
         find('.shell').wait_for()
+        if email not in seen:
+            seen.add(email)
+            finish_guide(page)
     def choose(name,value): find(('#hardware-form ' if name!='payment' else '')+'[name='+name+']').select_option(value)
     def wait(s):
         for _ in range(100):

@@ -266,3 +266,22 @@ CREATE TABLE IF NOT EXISTS ez_cash_review (
  FOREIGN KEY(workspace_id,cashier_id) REFERENCES ez_users(workspace_id,id),
  FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id)
 );
+
+-- Platform switch. Re-running migrations must never enable a feature or reset the operator's choice.
+CREATE TABLE IF NOT EXISTS ez_assistant (
+ singleton boolean PRIMARY KEY CHECK(singleton),
+ mode text NOT NULL CHECK(mode IN ('hold','local','commands')),
+ revision integer NOT NULL DEFAULT 0,
+ changed_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO ez_assistant(singleton,mode) VALUES(true,'hold') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS ez_assistant_changes (
+ revision integer PRIMARY KEY, mode text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ez_assistant_calls (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL, user_id uuid NOT NULL,
+ revision integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ input_tokens integer, output_tokens integer, draft jsonb, applied_at timestamptz, result jsonb,
+ FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_assistant_usage ON ez_assistant_calls(workspace_id,created_at);

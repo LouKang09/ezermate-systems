@@ -149,6 +149,7 @@ function guideLessons(){
    add('pipeline','dashboard','.next-steps h2','Follow up with stores','Open a count to see new inquiries, pending applications, trials ending soon or upcoming renewals. Review the owner before activating access.');
    add('quotes','dashboard','[data-action=publish-offer]','Manage public pricing','Website pricing controls the public Pro offer. Use Sales Inquiries for individual upgrade requests and private quotes. Neither changes existing subscriptions.');
    add('tiers','accounts','#admin-filter','Choose the right access','Open Manage for an approved account. Free has no fee. Trial unlocks Pro for 30 days by default. For paid access choose Ezermate Pro or Ezermate Business and set a future expiry.');
+   add('assistant-release','dashboard','[data-admin-view=assistant]','Control Ezer AI','Under System, open Ezer AI. On hold blocks all requests. Local questions use only store records. Owner commands require a server key and separate activation. Switching modes invalidates unconfirmed drafts.');
    add('billing','payments','[data-action=new-payment]','Record verified payments','Confirm payment first, then save its method, reference and amount. Update the subscription expiry separately in Account Directory. Check System Logs to review changes.');
    return all;
  }
@@ -181,6 +182,10 @@ function guideLessons(){
    add('csv','dashboard','#download-summary','Take a sales snapshot','Apply your date range and check the branch before downloading. Refresh updates the figures. Download sales CSV saves the current summary.');
    if(user.tier==='Business')add('goals','goals','[data-goal],.pagehead h1','Set a branch target','The owner enters a monthly sales goal per branch. Check remaining sales and the daily pace needed. Goals repeat each month until changed or set to zero.');
    add('plans','account','.plan-block h2','Compare your access','Free covers basic selling. Pro adds purchasing, timecards, integrations and detailed reports. Business adds branch sales targets. Owners can request a quote here without changing the subscription.');
+ }
+ if(['local','commands'].includes(user.assistant?.mode)){
+   add('assistant-ask','account','#ezer-launch','Ask Ezer AI',user.role==='CASHIER'?'Ask “My sales yesterday” for your own net sales and order count at this branch. Questions use local records and never consume AI credits.':'Ask about sales or stock in your selected branch. Ask “Which branch has the lowest stock of Milk?” to compare locations. Questions use local records and never consume AI credits.');
+   if(user.assistant.mode==='commands')add('assistant-create','account','#ezer-launch','Create items with a command','Only owners can choose Command. Give the category, item, price and cost or tracked ingredients. Each draft request uses one command credit. Check the preview and confirm within 10 minutes to save.');
  }
  add('help','help','[data-tour]','You’re ready','Return to Help to replay this walkthrough, read setup instructions or contact support. New lessons appear here automatically on your next sign-in. Finish to start using your workspace.');
  return all;

@@ -179,7 +179,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    need(percent<=u.discount_limit&&(percent||discount*100<=gross*u.discount_limit),'Discount exceeds your permission',403);
    return {lines:[...lines.values()],gross,cost,discount,reason,deductions};
  }
- return {route,rules,itemsOf,prepare};
+ return {route,rules,itemsOf,prepare,save};
 }
 
 // Allocate each cent exactly, using a cumulative share to avoid rounding drift.

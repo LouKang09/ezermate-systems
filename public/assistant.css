@@ -1,0 +1,40 @@
+#ezer-launch{position:fixed;z-index:7;bottom:max(18px,env(safe-area-inset-bottom));right:19px;display:flex;gap:8px;align-items:center;justify-content:center;min-height:46px;border-radius:28px;border:1px solid #ffffff47;background:var(--green);color:white;padding:10px 17px;box-shadow:0 4px 16px #10264c30}
+#root:has(.mobile-menu-open) #ezer-launch{visibility:hidden}
+#root:has(#ezer-launch) #content{padding-bottom:90px}
+#ezer-launch svg,.ezer-bar svg{width:21px;height:21px}
+#ezer-chat{position:fixed;inset:auto 16px max(16px,env(safe-area-inset-bottom)) auto;width:392px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);margin:0;border:1px solid var(--line);border-radius:20px;padding:0;background:var(--white);color:var(--ink);box-shadow:0 18px 60px #09183238;overflow:auto}
+#ezer-chat::backdrop{background:#12213a3b}
+.ezer-bar{display:flex;align-items:center;gap:10px;background:var(--green);color:white;padding:10px 12px 10px 20px;font-size:17px}
+.ezer-bar button{display:grid;place-items:center;margin-left:auto;width:40px;padding:0;color:white;background:#ffffff16;border:none;border-radius:50%}
+.ezer-body{display:grid;gap:12px;padding:16px;grid-template-columns:minmax(0,1fr)}
+.ezer-wait{text-align:center;padding:22px 4px 28px}
+.ezer-wait svg{display:block;box-sizing:content-box;background:var(--bg);color:var(--green);width:34px;height:34px;padding:18px;margin:0 auto 20px;border-radius:50%}
+.ezer-wait h2{margin:0;font-size:19px}
+.ezer-wait p{margin:7px 0 0;color:var(--muted);line-height:1.55}
+.ai-tabs,.ai-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ai-actions:empty{display:none}
+.ai-tabs button,.ai-actions button{min-height:36px;font-size:13px;padding:7px 11px}
+.ai-tabs button[aria-pressed=true]{border-color:var(--green);color:var(--green);background:var(--bg)}
+.ai-feed{max-height:min(37dvh,330px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px}
+.ai-feed p{align-self:flex-start;max-width:96%;margin:0;background:var(--bg);border-radius:12px 12px 12px 3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:11px 13px}
+.ai-feed p.ezer-mine{align-self:flex-end;background:var(--green);color:white;border-radius:12px 12px 3px 12px}
+.ai-error,.ai-settings [role=alert]{color:var(--red)}
+.ezer-body form:not([hidden]){display:grid;gap:9px}
+.ezer-body [hidden],.ai-settings [hidden]{display:none!important}
+.ezer-body label{color:var(--muted);font-size:12px}
+.ezer-body textarea{min-height:64px;max-height:150px;resize:vertical}
+.ai-settings{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);max-width:860px}
+.ai-settings .ai-choice,.ai-settings #ai-confirm{display:flex;align-items:flex-start;gap:14px;padding:16px;border:1px solid var(--line);border-radius:12px;cursor:pointer;margin:10px 0}
+.ai-settings .ai-choice:has(:checked){background:var(--bg);border-color:var(--green)}
+.ai-settings .ai-choice:has(:disabled){opacity:.65;cursor:default}
+.ai-settings small{display:block;font-size:13px;color:var(--muted);margin-top:5px;line-height:1.55;font-weight:400}
+.ai-settings input:is([type=radio],[type=checkbox]){accent-color:var(--green);margin:1px 0 0;width:18px;height:18px;min-height:18px;flex:none}
+.ai-settings .card{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){
+ #ezer-launch{bottom:max(10px,env(safe-area-inset-bottom));right:12px;padding:0;width:46px}
+ #ezer-launch span{display:none}
+ #root:has(#ezer-launch) .ticket-jump{right:68px;width:auto;bottom:max(10px,env(safe-area-inset-bottom))}
+ #ezer-chat{right:8px;bottom:max(8px,env(safe-area-inset-bottom));max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+ .ezer-body textarea{font-size:16px}
+}
+@media print{#ezer-launch,#ezer-chat{display:none!important}}

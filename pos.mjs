@@ -1,3 +1,4 @@
+import {assistant} from './assistant.mjs';
 import {operations,sendStockDigest} from './operations.mjs';
 import {receiptLines,validArtwork} from './merchandise.mjs';
 import {retail} from './retail.mjs';
@@ -49,6 +50,7 @@ async function platform(req){const t=getCookie(req,'ez_platform_session'),k=proc
 const admin=u=>need(['OWNER','ADMIN'].includes(u.role),'Administrator access required',403);
 async function branchFor(u,value,allowAll=false,query=q){if(u.role==='CASHIER'){need(!value||value===u.branch_id,'Branch access denied',403);value=u.branch_id}if(!value&&allowAll)return null;value=id(value);const r=await query('SELECT id FROM ez_branches WHERE workspace_id=$1 AND id=$2 AND active',[u.workspace_id,value]);need(r.rowCount,'Branch not found',404);return value}
 const register=retail({q,tx,need,id,str,integer,admin,branchFor,color});
+const ezer=assistant({q,tx,need,str,id,integer,active,tierOf,register,branchFor});
 const ops=operations({q,need,id,str,integer,admin,branchFor,register,hash,token,pw,verify,email,active,cookie,getCookie,limit});
 async function scoped(req,res,path){
  const method=req.method;if(!['GET','POST','PATCH'].includes(method))throw error(405,'Method not allowed');if(method!=='GET')origin(req);
@@ -63,6 +65,7 @@ async function scoped(req,res,path){
  if(path==='/login'&&method==='POST'){limit(req,'login');const e=email(b.email);need(typeof b.password==='string'&&b.password.length<=128,'Invalid credentials',401);const r=await q('SELECT id,password_hash,active FROM ez_users WHERE email=$1',[e]);const u=r.rows[0];const ok=verify(b.password,u?.password_hash||'00000000000000000000000000000000:'+ '0'.repeat(128));need(u?.active&&ok,'Invalid credentials',401);const t=token();await q("INSERT INTO ez_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')",[hash(t),u.id]);return send(res,200,{ok:true},cookie('ez_pos_session',t))}
  if(path==='/platform/login'&&method==='POST'){limit(req,'platform');const k=process.env.POS_PLATFORM_ADMIN_KEY;need(k&&k.length>=8,'Configure a platform administrator key of at least 8 characters in Railway',503);need(typeof b.key==='string'&&b.key.length>=8&&equal(k,b.key),'Invalid administrator key',401);const t=token();await q("INSERT INTO ez_platform_sessions VALUES($1,now()+interval '4 hours',$2)",[hash(t),hash(k)]);return send(res,200,{ok:true},cookie('ez_platform_session',t,14400))}
  if(path.startsWith('/platform/')){await platform(req);if(path==='/platform/logout'&&method==='POST'){await q('DELETE FROM ez_platform_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_platform_session'))]);return send(res,200,{ok:true},cookie('ez_platform_session','',0))}
+ if(path==='/platform/assistant')return send(res,200,await ezer.platform(method,b));
  if(path==='/platform/messages')return send(res,200,await ops.messages(id(query.get('workspace')),'support','Ezermate support',method,b));
  if(path==='/platform/threads'&&method==='GET')return send(res,200,(await q("SELECT m.workspace_id,w.name,max(m.created_at) latest FROM ez_messages m JOIN ez_workspaces w ON w.id=m.workspace_id WHERE channel='support' GROUP BY m.workspace_id,w.name ORDER BY latest DESC")).rows);
  if(path==='/platform/offer'&&method==='PATCH'){
@@ -178,7 +181,7 @@ async function scoped(req,res,path){
  ]);return send(res,200,{...counts.rows[0],...payments.rows[0],daily:daily.rows})}
  throw error(404,'Not found')}
  const u=await auth(req),w=u.workspace_id;
- if(path==='/me'&&method==='GET')return send(res,200,{...u,access:!!active(u)});
+ if(path==='/me'&&method==='GET')return send(res,200,{...u,access:!!active(u),assistant:active(u)?await ezer.status(u):null});
  if(path==='/logout'&&method==='POST'){await q('DELETE FROM ez_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_pos_session'))]);return send(res,200,{ok:true},cookie('ez_pos_session','',0))}
  need(active(u),'Account access, application or subscription is blocked. Contact Ezermate.',403);
  if(path==='/guide'&&method==='POST'){
@@ -226,6 +229,7 @@ async function scoped(req,res,path){
    return send(res,200,rows);
  }
  if(u.role==='CASHIER'&&!u.pos)need(['/catalog','/receipt','/clock','/messages','/kitchen','/insights','/members','/members/history','/members/import'].includes(path)&&(!path.startsWith('/members')||u.grants?.customers),'POS access required',403);
+ if(path.startsWith('/assistant/'))return send(res,200,await ezer.route(u,path,method,b));
  const extra=await ops.route(u,path,method,b,query,req,res);
  if(extra!==undefined)return send(res,200,extra);
  const operation=await register(u,path,method,b,query);

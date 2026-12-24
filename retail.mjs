@@ -342,5 +342,5 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
    need(Number.isFinite(n)&&n>=min&&n<=1000000&&n===Number(n.toFixed(!d.unit||d.unit==='each'?0:3)),'Use whole pieces or up to three decimals for measured stock');
    return n;
  }
- return Object.assign(route,{rules:merch.rules,validateStock,locked,stock});
+ return Object.assign(route,{saveProduct:merch.save,rules:merch.rules,validateStock,locked,stock});
 }

@@ -170,8 +170,8 @@ const printerName=id=>connected(id)?.productName|| (connected(id)?'USB printer s
 function mount(container,user){
   const id=user.workspace_id,manager=['OWNER','ADMIN'].includes(user.role);
   const saved=settings(id);
-  container.innerHTML=`<div class="pagehead"><div><h2>Thermal printer &amp; cash drawer</h2>
-    <p class="muted small">Settings apply to this business in this browser on this device.</p></div></div>
+  container.innerHTML=`<div class="pagehead"><div><h2>${manager?'Thermal printer &amp; cash drawer':'Receipt printer'}</h2>
+    <p class="muted small">These settings are saved for this business in this browser.</p></div></div>
     <form id="hardware-form">
       <div class="hardware-grid">
         <label>Printer connection<select name="mode">
@@ -208,8 +208,9 @@ function mount(container,user){
   }
   function update(){
     const {mode,drawer,automatic}=values();
-    get('#drawer-field').hidden=mode==='browser';
-    get('#auto-field').hidden=get('#choose-usb').hidden=mode!=='usb';
+    get('#drawer-field').hidden=!manager||mode==='browser';
+    get('#auto-field').hidden=!manager||mode!=='usb';
+    get('#choose-usb').hidden=mode!=='usb';
     get('#test-drawer').hidden=!manager||drawer==='off';
     get('#printer-guide').textContent=mode==='browser'?
       'Select your installed printer and matching paper size in the print dialog. Turn off headers and footers. Browser mode sends no drawer command.':

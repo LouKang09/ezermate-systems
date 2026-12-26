@@ -85,7 +85,7 @@ async function teamView(ticket){
   for(const r of roles)rows.push([esc(r.name),Object.keys(roleOptions).filter(k=>r.grants[k]).map(k=>roleOptions[k]).join('<br>'),team.filter(x=>x.role_id===r.id).length,user.role==='OWNER'?task('role','Edit',r.id):'']);
   form.closest('section').remove();
   list.closest('section').innerHTML=`<div class="section-line"><h2>Role library</h2>${user.role==='OWNER'?task('role','+ Add role','',true):''}</div>
-  <p class="muted small">Assign roles under Employees → Role & PIN. Cash limits and refunds stay individual. A PIN session can only use the register and staff tools.</p>`+table(['Role','Access','Employees',''],rows);
+  <p class="muted small">Assign a role from Employees → Edit role. Set discount and refund permissions separately for each employee.</p>`+table(['Role','Access','Employees',''],rows);
   return;
  }
  const panel=form.closest('section');
@@ -103,11 +103,8 @@ function roleDialog(key){
 function staffRoleDialog(key){
  const x=team.find(x=>x.id===key);
  retailDialog(x.name,`<label>Access role<select name="role">${opt(staffRoles,x.role_id,'Cashier')}</select></label>${box('phone','Phone',x.phone,'tel','maxlength="32"')}
- ${box('pin',x.has_pin?'Replace PIN · leave blank to keep':'Optional six-digit register PIN','','password','inputmode="numeric" pattern="[0-9]{6}" autocomplete="new-password"')}
- ${x.has_pin?tick('clear','Remove PIN and sign out PIN sessions'):''}
- <p class="small muted">PIN sign-in requires POS access. Register the browser under Settings → POS devices.</p>`,async b=>{
-  if(b.clear&&b.pin)throw Error('Choose either remove or replace');
-  await api('/staff','PATCH',{...b,id:key,clear:!!b.clear});await render();
+ <p class="small muted">Employees sign in with their email and password. Their role determines which tools appear.</p>`,async b=>{
+  await api('/staff','PATCH',{...b,id:key});await render();
  });
 }
 const switches=[
@@ -124,7 +121,7 @@ const switches=[
 ];
 function settingsView(){
  const p=user.preferences,tab=opsTab||'tools';
- content().innerHTML=page('Settings','Configure the register for every branch')+fileTabs({tools:'Features',payments:'Payments & receipts',devices:'POS devices',more:'Store & billing'},tab,'ops-tab')+
+ content().innerHTML=page('Settings','Configure the register for every branch')+fileTabs({tools:'Features',payments:'Payments & receipts',more:'Store & billing'},tab,'ops-tab')+
  `<div class="studio" id="settings-panel"><form id="store-controls">
  <div class="feature-list" ${tab==='tools'?'':'hidden'}>${switches.map(([key,title,desc])=>`<label class="card feature"><span><strong>${title}</strong><small>${desc}</small></span><input type="checkbox" name="${key}" ${(p[key]??['shifts','held'].includes(key))?'checked':''}></label>`).join('')}</div>
  <section class="card" ${tab==='payments'?'':'hidden'}><h2>Accepted payments</h2><div class="op-tools">${['CASH','GCASH','CARD','OTHER'].map(k=>tick(k,k,!p.payments||p.payments.includes(k))).join('')}</div>
@@ -144,26 +141,23 @@ function settingsView(){
    f.elements.clock.closest('label').querySelector('small').textContent='New timecards require Pro. Existing staff can finish an open timecard.';
  }
  if(tab==='more')R('#settings-panel').innerHTML=`<section class="card"><h2>Workspace shortcuts</h2><div class="op-tools">${go('branches','Stores')+go('account','Billing & subscription')+go('members','Loyalty')+go('catalog','Taxes per item')+go('users','Access rights')}</div></section>`;
- if(tab==='devices')return accessList(false);
 }
-async function accessList(apps){
- const target=apps?content():R('#settings-panel'),t=version;
- const rows=await api(apps?'/apps':'/devices');if(version!==t)return;
- target.innerHTML=(apps?page('Integrations','Connect reporting or inventory apps with read-only keys'):'')+
- `<section class="card"><div class="section-line"><h2>${apps?'Connected apps & access tokens':'Trusted registers'}</h2>${apps&&user.tier==='Free'?upgradeButton('Pro'):task(apps?'app':'device',apps?'+ Connect app':'+ Register this browser','',true)}</div>
- <p class="small muted">${apps&&user.tier==='Free'?'API keys are paused on Free. You can still revoke existing keys.':apps?'Use a Bearer token over HTTPS. Keys are shown once.':'PIN login stays on this browser for 90 days. Revoking access also stops its active PIN sessions.'}</p>
- ${rows.length?table(['Name',apps?'Read access':'Branch','Expires',apps?'Last used':'Added','Status'],rows.map(r=>[esc(r.name),apps?r.scopes.join(', '):esc(branchLabel(r.branch_id)),localDate(r.expires_at),localDate(apps?r.last_used:r.created_at),r.revoked?'Revoked':Date.parse(r.expires_at)<Date.now()?'Expired':task(apps?'revoke-app':'revoke-device','Revoke',r.id)])):empty(apps?'No connected apps':'No browsers registered')}
- </section>${apps?`<section class="card"><h2>API reference</h2><p>GET · Authorization: Bearer &lt;token&gt;</p>${['items','stock','sales'].map((k,i)=>`<p><code>/api/pos/connect/${k}</code> · ${['SKU, item, price in centavos and status','Recorded balances and reorder levels','Latest 1,000 payments with refund dates'][i]}</p>`).join('')}</section>`:''}`;
+async function accessList(){
+ const target=content(),t=version;
+ const rows=await api('/apps');if(version!==t)return;
+ target.innerHTML=page('Integrations','Connect reporting or inventory apps with read-only keys')+
+ `<section class="card"><div class="section-line"><h2>Connected apps & access tokens</h2>${user.tier==='Free'?upgradeButton('Pro'):task('app','+ Connect app','',true)}</div>
+ <p class="small muted">${user.tier==='Free'?'API keys are paused on Free. You can still revoke existing keys.':'Use a Bearer token over HTTPS. Keys are shown once.'}</p>
+ ${rows.length?table(['Name','Read access','Expires','Last used','Status'],rows.map(r=>[esc(r.name),r.scopes.join(', '),localDate(r.expires_at),localDate(r.last_used),r.revoked?'Revoked':Date.parse(r.expires_at)<Date.now()?'Expired':task('revoke-app','Revoke',r.id)])):empty('No connected apps')}
+ </section><section class="card"><h2>API reference</h2><p>GET · Authorization: Bearer &lt;token&gt;</p>${['items','stock','sales'].map((k,i)=>`<p><code>/api/pos/connect/${k}</code> · ${['SKU, item, price in centavos and status','Recorded balances and reorder levels','Latest 1,000 payments with refund dates'][i]}</p>`).join('')}</section>`;
 }
-function accessDialog(apps){
- retailDialog(apps?'Connect an app':'Trust this browser',box('name',apps?'App name':'Device name','','text','required maxlength="80"')+
- (apps?tick('items','Read catalog')+tick('stock','Read stock balances')+tick('sales','Read recent sales')+box('days','Expiry in days',30,'number','required min="1" max="90"'):
- `<label>Register branch<select required name="branch">${opt(cat.branches,branch,'Choose branch')}</select></label>`)+
+function accessDialog(){
+ retailDialog('Connect an app',box('name','App name','','text','required maxlength="80"')+
+ tick('items','Read catalog')+tick('stock','Read stock balances')+tick('sales','Read recent sales')+box('days','Expiry in days',30,'number','required min="1" max="90"')+
  box('password','Confirm owner password','','password','required autocomplete="current-password"'),async b=>{
-  const result=await api(apps?'/apps':'/devices','POST',{...b,days:Number(b.days),items:!!b.items,stock:!!b.stock,sales:!!b.sales});
+  const result=await api('/apps','POST',{...b,days:Number(b.days),items:!!b.items,stock:!!b.stock,sales:!!b.sales});
   await render();
-  if(apps)retailDialog('Save your token now',`<p>Store this key securely. It will not appear again.</p><input readonly value="${esc(result.key)}">${task('copy','Copy token')}`);
-  else toast('This browser can now accept employee PINs');
+  retailDialog('Save your token now',`<p>Store this key securely. It will not appear again.</p><input readonly value="${esc(result.key)}">${task('copy','Copy token')}`);
  });
 }
 
@@ -208,11 +202,23 @@ function helpView(){
  content().innerHTML=page('Help','Guides and conversations','<button type="button" class="primary" data-tour>Replay guide</button>')+fileTabs({guides:'Help center',team:'Team community',support:'Support chat'},tab,'ops-tab')+'<section class="card" id="help-panel"></section>';
  const el=R('#help-panel');
  if(tab!=='guides'){
-  el.innerHTML='<p class="small muted">'+(tab==='team'?'Visible only to this business.':'Shared with your team and Ezermate support. Replies appear here when staff respond. Never share passwords or PINs.')+'</p><div></div>';
+  el.innerHTML='<p class="small muted">'+(tab==='team'?'Visible only to this business.':'Shared with your team and Ezermate support. Replies appear here when staff respond. Never share passwords.')+'</p><div></div>';
   return thread(R('div',el),tab);
  }
- const help=[
- ['How do I set up a register?','Create a branch, add categories and items, then add an employee with a branch under Employees. Use Role & PIN for optional PIN sign-in. An owner must first trust the browser under Settings → POS devices.'],
+ const help=user.role==='CASHIER'?[
+   ...(user.pos?[
+    ['How do I start a sale?', 'Select Point of Sale, tap an item or scan its SKU, then check quantity and payment method. Confirm payment before choosing Checkout.'],
+    ['How do I find a receipt?', 'Open Transactions and search by receipt number or payment reference. Select Receipt to review or reprint it.'],
+    ['How do I print?', 'Open Account and choose your printer connection and paper width. Save, then run a test print.'],
+    ['What if I lose connection?', 'Keep this register open. Use pending cash only for eligible cash sales. Reconnect to sync and review pending tickets before signing out.'],
+    ...(user.preferences.shifts===false?[]:[['How do I close a shift?', 'Sync pending cash, count your drawer and enter the actual cash amount under Shifts.']]),
+    ...(user.allow_returns?[['How do I process a refund?', 'Find your receipt in Transactions, confirm the amount and reason, then record whether the items returned to stock.']]:[])
+   ]:[]),
+   ...(canView('clock')?[['How do I track my hours?', 'Open Time clock to start or finish your timecard.']]:[]),
+   ...(canView('kitchen')?[['Where are kitchen orders?', 'Open Kitchen to review orders for your branch and update their preparation status.']]:[]),
+   ['How do I get help?', 'Send a question through Support chat or use Team community to ask your colleagues.']
+ ]:[
+ ['How do I set up a register?','Create a branch, add categories and items, then add an employee with a branch under Employees. Employees sign in with their own email and password.'],
  ['Where do I receive deliveries?','Open Inventory → Orders. Save a supplier and record a purchase. Open the order again to receive all or part of the delivery. Transfers deduct at dispatch and credit the destination on receipt.'],
  ['How do I count stock or produce a batch?','Open Inventory → Stock work. Count actual units by scanning codes or entering amounts. Production consumes every ingredient line and adds the first line as finished stock. Use a separate tracked item for the output.'],
  ['How do discounts and rewards work?','Create offers in Items. Leave the value blank to set it at sale. Owners grant maximum percentages and restricted offer access in Employees. Customer points can be applied separately.'],
@@ -256,7 +262,7 @@ async function kitchenView(){
  });
 }
 function operationsView(ticket){
- return ({settings:settingsView,apps:()=>accessList(true),help:helpView,clock:clockView,kitchen:kitchenView})[view](ticket);
+ return ({settings:settingsView,apps:accessList,help:helpView,clock:clockView,kitchen:kitchenView})[view](ticket);
 }
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('button');if(!btn||platform)return;
@@ -265,7 +271,6 @@ document.addEventListener('click',async e=>{
   if(btn.dataset.opsTab){opsTab=btn.dataset.opsTab;return await render()}
   if(btn.dataset.swatch){R('#retail-dialog [name=color]').value=btn.dataset.swatch;return}
   switch(btn.dataset.task){
-   case 'login-pin':return retailDialog('Register sign-in',box('email','Employee email','','email','required')+box('pin','Six-digit PIN','','password','inputmode="numeric" pattern="[0-9]{6}" required')+'<p class="small muted">For registered browsers only.</p>',async b=>{await api('/pin','POST',b);R('#retail-dialog')?.close();await start()},'Sign in');
    case 'mirror':
     if(!mirrorWindow||mirrorWindow.closed)mirrorWindow=window.open('','_blank','popup,width=800,height=700');
     if(!mirrorWindow)throw Error('Allow pop-ups to show the customer display');
@@ -273,10 +278,10 @@ document.addEventListener('click',async e=>{
    case 'create-user':R('#staff-create').hidden=!R('#staff-create').hidden;break;
    case 'role':return roleDialog(key);
    case 'staff':return staffRoleDialog(key);
-   case 'app':case 'device':return accessDialog(btn.dataset.task==='app');
+   case 'app':return accessDialog();
    case 'copy':await navigator.clipboard.writeText(R('#retail-dialog input').value);btn.textContent='Copied';break;
-   case 'revoke-app':case 'revoke-device':
-    return retailDialog('Revoke access','<p>Revoke this connection immediately?</p>',async()=>{await api(btn.dataset.task==='revoke-app'?'/apps':'/devices','PATCH',{id:key});await render()},'Revoke');
+   case 'revoke-app':
+    return retailDialog('Revoke access','<p>Revoke this connection immediately?</p>',async()=>{await api('/apps','PATCH',{id:key});await render()},'Revoke');
    case 'import-members':return importMembers();
    case 'template':return downloadRows([customerColumns],'ezermate-customers.csv');
    case 'reset-settings':return settingsView();

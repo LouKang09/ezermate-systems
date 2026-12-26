@@ -29,11 +29,80 @@ function toast(t){const el=document.getElementById('toast');el.textContent=t;el.
 async function api(path,method='GET',data){const r=await fetch('/api/pos'+path,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Ez-Pos':'1'},...(data===undefined?{}:{body:JSON.stringify(data)})});const v=await r.json().catch(()=>({error:'Server unavailable'}));if(!r.ok)throw Object.assign(new Error(v.error||'Request failed'),{status:r.status});return v}
 const query=(obj)=>'?'+new URLSearchParams(Object.entries(obj).filter(([,v])=>v!==''&&v!=null)).toString();
 const isAdmin=()=>user&&user.role!=='CASHIER';
-function login(register=false){EzAppearance.apply(EzAppearance.defaults);root.innerHTML='<div class="login"><section class="hero"><img src="/ezermate-logo.png" alt=""><p class="eyebrow" style="color:#cce4d8">EZERMATE SYSTEMS · BUSINESS POS</p><h1>Every business. Your way.</h1><p>Manage sales, inventory, products, categories and branches in one workspace built around your business.</p></section><section class="login-side"><div class="login-card"><a href="/">← EzerMate Systems</a><h1>'+ (platform?'Platform Admin Control':register?'Request a 30-day trial':'Welcome back')+'</h1><p class="muted">'+(platform?'Private platform administrator access.':register?'We review your business and confirm your email before activation. No card or automatic charge.':'Sign in to your isolated business workspace.')+'</p><form data-form="'+(platform?'platform-login':register?'register':'login')+'">'+(platform?'<label for="platform-key">Administrator key</label><div class="password-wrap"><input id="platform-key" name="key" type="password" minlength="8" required autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="Enter your administrator key"><button type="button" class="password-toggle" data-password-toggle aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-slash" d="m3 3 18 18" hidden/></svg><span>Show</span></button></div>':(register?'<label>Business name<input name="business" maxlength="120" required></label><label>Your full name<input name="name" maxlength="120" required></label><label>Phone (optional)<input name="phone" type="tel" maxlength="32" autocomplete="tel"></label>':'')+'<label>Email<input type="email" name="email" required autocomplete="username"></label><label for="pos-password">Password</label><div class="password-wrap"><input id="pos-password" type="password" name="password" '+(register?'placeholder="At least 12 characters" minlength="12" autocomplete="new-password"':'autocomplete="current-password"')+' maxlength="128" required><button type="button" class="password-toggle" data-password-toggle aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-slash" d="m3 3 18 18" hidden/></svg><span>Show</span></button></div>')+'<button class="primary">'+(register?'Submit trial request':'Sign in')+'</button></form>'+(!platform&&!register?'<button type="button" data-task="login-pin">Use register PIN</button>':'')+(!platform?'<button data-action="'+(register?'show-login':'show-register')+'">'+(register?'Already registered? Sign in':'Request a 30-day trial')+'</button>':'')+'<p class="small muted">No sample products or business data are included in new accounts.</p></div></section></div>'}
+function login(register=false){
+ EzAppearance.apply(EzAppearance.defaults);
+ const heading=platform?'Admin Control':register?'Request a 30-day trial':'Welcome back';
+ const role=platform?'Platform access':register?'Business registration':'Ezermate POS';
+ const copy=platform?'Sign in with your administrator key.':register?'We’ll review your business before activation. No card required.':'Sign in to your business workspace.';
+ const authFields=`${register?`<label>Business name<input name="business" maxlength="120" required autocomplete="organization"></label>
+   <label>Your full name<input name="name" maxlength="120" required autocomplete="name"></label>
+   <label>Phone <span>(optional)</span><input name="phone" type="tel" maxlength="32" autocomplete="tel"></label>`:''}
+   <label>Email address<input type="email" name="email" placeholder="you@business.com" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>`;
+ const keyId=platform?'platform-key':'pos-password';
+ root.innerHTML=`<div class="entry">
+ <header class="entry-nav"><a href="/" class="entry-brand"><img src="/ezermate-logo.png" alt=""><span>ezermate<small>SYSTEMS</small></span></a>
+ <a href="${platform?'/pos':'/'}"><i data-ez-icon="arrow-left"></i>${platform?'Back to POS':'Back to website'}</a></header>
+ <main class="entry-main">
+ <section class="entry-intro">
+   <h2>${platform?'Business accounts.<br><em>One place to manage them.</em>':'Your store,<br><em>at a glance.</em>'}</h2>
+   <p>${platform?'Review applications, manage subscriptions and support your customers.':'From the first sale to the closing count, keep your sales, stock and team in sync.'}</p>
+   ${platform?'':`<div class="entry-sample" aria-hidden="true">
+    <div class="entry-chart"><div><span><i data-ez-icon="chart-no-axes-combined"></i> Sales overview</span><small>Preview</small></div>
+    <strong>₱24,850.00</strong>
+    <svg class="entry-plot" viewBox="0 0 440 116" preserveAspectRatio="none" fill="none">
+     <defs><linearGradient id="fill-sales" x2="0" y2="1"><stop stop-color="#306bff" stop-opacity=".29"/><stop offset="1" stop-color="#306bff" stop-opacity=".01"/></linearGradient>
+     <path id="sales-curve" d="M6 93 C30 93 38 54 77 61 S119 91 152 68 S200 24 227 38 S260 66 295 45 S331 20 360 27 S391 43 426 9"/></defs>
+     <path d="M6 17H430M6 54H430M6 91H430" stroke="#dce6f7" stroke-dasharray="4 4"/>
+     <path fill="url(#fill-sales)" d="M6 93 C30 93 38 54 77 61 S119 91 152 68 S200 24 227 38 S260 66 295 45 S331 20 360 27 S391 43 426 9V116H6Z"/>
+     <use href="#sales-curve" stroke="#2360ee" stroke-width="3.5" stroke-linecap="round"/>
+     <circle cx="426" cy="9" r="7" fill="#2360ee" stroke="white" stroke-width="3"/>
+    </svg><div class="entry-week">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<small>'+d+'</small>').join('')}</div></div>
+    <div class="entry-receipt"><span><i data-ez-icon="check"></i></span><div><b>Sale completed</b><small>2 items · GCash</small></div><strong>₱185</strong></div>
+   </div>`}
+ </section>
+ <section class="login-card entry-card">
+   <div class="entry-title"><span><i data-ez-icon="${platform?'shield-check':'store'}"></i>${role}</span>
+   <h1>${heading}</h1><p>${copy}</p></div>
+   <form data-form="${platform?'platform-login':register?'register':'login'}">
+   ${platform?'':authFields}
+   <div class="entry-password"><label for="${keyId}">${platform?'Administrator key':'Password'}</label>
+   <div class="password-wrap">
+    <input id="${keyId}" type="password" name="${platform?'key':'password'}" ${platform?'minlength="8" placeholder="Enter your administrator key" autocomplete="current-password"':register?'placeholder="At least 12 characters" minlength="12" maxlength="128" autocomplete="new-password"':'placeholder="Enter your password" maxlength="128" autocomplete="current-password"'} required autocapitalize="none" spellcheck="false">
+    <button type="button" class="password-toggle" data-password-toggle aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-slash" d="m3 3 18 18" hidden/></svg><span>Show</span></button>
+   </div></div>
+   <button class="primary" data-ez-decorated="true">${register?'Submit trial request':'Sign in'}<i data-ez-icon="arrow-right"></i></button></form>
+   ${platform?'':`<div class="entry-switch">${register?'Already registered?':'New to Ezermate?'} <button type="button" data-ez-decorated="true" data-action="${register?'show-login':'show-register'}">${register?'Sign in':'Request a 30-day trial'}</button></div>`}
+ </section>
+ </main>
+ <footer class="entry-foot"><span>© ${new Date().getFullYear()} Ezermate Systems</span><a href="/#contact">Contact support <i data-ez-icon="arrow-up-right"></i></a></footer>
+ </div>`;
+}
 const nav=[['dashboard','▦','Dashboard'],['pos','▤','Point of Sale'],['transactions','▧','Transactions'],['shifts','↔','Shifts'],['members','◯','Customers'],['inventory','▣','Inventory'],['catalog','▥','Items'],['reports','▥','Reports'],['goals','◉','Sales targets'],['expenses','₱','Expenses'],['branches','⌂','Branches'],['users','♙','Employees'],['clock','◷','Time clock'],['kitchen','◇','Kitchen'],['apps','◈','Integrations'],['settings','⚙','Settings'],['account','⚙','Account'],['help','?','Help']];
 function groupedNav(items,current,adminMode=false){const groups=adminMode?[['Overview',['dashboard']],['Management',['inquiries','accounts','applications','payments']],['System',['assistant','support','logs']]]:[['Overview',['dashboard','pos']],['Operations',['transactions','shifts','members','inventory','catalog','expenses','clock','kitchen']],['Insights',['reports','goals']],['Management',['branches','users','apps','settings','account','help']]];return groups.map(([title,keys])=>{const rows=items.filter(n=>keys.includes(n[0]));return rows.length?'<div class="nav-group"><span class="nav-group-label">'+title+'</span>'+rows.map(([v,i,n])=>'<button title="'+esc(n)+'" '+(adminMode?'data-admin-view':'data-view')+'="'+v+'" class="'+(current===v?'active':'')+'"><span class="nav-icon">'+i+'</span><span class="nav-text">'+esc(n)+'</span></button>').join('')+'</div>':''}).join('')}
 
-function shell(){const theme=EzAppearance.apply(user.appearance);if(!user.access){root.innerHTML='<div class="login-side" style="min-height:100vh"><div class="login-card card"><img src="/ezermate-logo.png" width="50" alt=""><h1>'+esc(user.business)+'</h1><div class="notice bad">Account access is '+esc(!user.access_enabled?'suspended':user.application_status!=='APPROVED'?user.application_status:user.status)+'. <a href="/#contact">Contact Ezermate about access or renewal</a>.</div><p>Plan: '+esc(user.plan)+' · Expires: '+esc(localDate(user.expires_at))+'</p><button class="primary" data-action="logout">Sign out</button></div></div>';return}const items=nav.filter(([key])=>canView(key));root.innerHTML='<div class="shell '+(collapsed?'collapsed':'')+'"><aside><div class="brand"><img src="'+esc(theme.logo||'/ezermate-logo.png')+'" alt=""><span><strong>'+esc(theme.displayName||user.business)+'</strong><small>Business workspace</small></span></div><nav class="nav">'+groupedNav(items,view)+'</nav><div class="aside-bottom"><div class="profile"><strong>'+esc(user.name)+'</strong><p class="small sidebar-subtitle">'+esc(user.role_name||user.role)+'</p></div><button data-action="logout">Sign out</button></div></aside><div class="main"><header class="top"><div class="top-left"><button type="button" class="mobile-nav-trigger" aria-label="Open navigation" aria-expanded="false" data-mobile-menu>☰</button><button class="toggle" data-action="collapse" aria-label="Toggle navigation">☰</button><div><strong>Welcome, '+esc(user.name)+'</strong><p class="small muted">'+esc(user.business)+'</p></div></div><div class="top-right"><span class="pill">'+esc(user.status==='FREE'?'Free':user.tier+' · '+(user.status==='TRIAL'?'Trial':'Paid'))+'</span><select id="branch-select" aria-label="Select branch" '+(!isAdmin()?'disabled':'')+'>'+opt(cat.branches,branch,isAdmin()?'All branches':'')+'</select></div></header><main class="content" id="content"></main></div></div>';mountAssistant()}
+function accessNotice(title,body,received=false){
+ EzAppearance.apply(EzAppearance.defaults);
+ root.innerHTML=`<main class="entry entry-notice"><section class="login-card entry-card">
+ <a href="/" class="entry-brand"><img src="/ezermate-logo.png" alt=""><span>ezermate<small>SYSTEMS</small></span></a>
+ <div class="entry-title"><h1>${esc(title)}</h1>${body}</div>
+ <button class="primary" data-action="${received?'show-login':'logout'}">${received?'Sign in':'Sign out'}</button>
+ <a href="${received?'/#playground':'/#contact'}">${received?'Try the checkout demo':'Contact support'} <i data-ez-icon="arrow-up-right"></i></a>
+ </section></main>`;
+}
+function shell(){
+ if(!user.access){
+   const status=!user.access_enabled?'Suspended':user.application_status!=='APPROVED'?user.application_status:user.status;
+   const details=user.role==='OWNER'
+     ? `<p>Account status · ${esc(status)}</p><p>${user.application_status==='PENDING'?'Your application is awaiting review.':esc(user.plan)+(user.expires_at?' · Expires '+esc(localDate(user.expires_at)):'')}</p>`
+     : '<p>Access is currently unavailable. Please contact your business owner.</p>';
+   return accessNotice(user.business,details);
+ }
+ const theme=EzAppearance.apply(user.appearance);
+ const items=nav.filter(([key])=>canView(key));
+ const role=user.role_name||({OWNER:'Owner',CASHIER:'Cashier',ADMIN:'Administrator'})[user.role];
+ const context=user.role==='OWNER'?'<span class="pill">'+esc(user.status==='FREE'?'Free':user.tier+' · '+(user.status==='TRIAL'?'Trial':'Paid'))+'</span>':'';
+ const location=user.role==='CASHIER'?'<span class="staff-location"><i data-ez-icon="map-pin"></i>'+esc(branchLabel(user.branch_id))+'</span>':'<select id="branch-select" aria-label="Select branch">'+opt(cat.branches,branch,'All branches')+'</select>';
+ root.innerHTML='<div class="shell '+(collapsed?'collapsed':'')+'"><aside><div class="brand"><img src="'+esc(theme.logo||'/ezermate-logo.png')+'" alt=""><span><strong>'+esc(theme.displayName||user.business)+'</strong><small>Business workspace</small></span></div><nav class="nav">'+groupedNav(items,view)+'</nav><div class="aside-bottom"><div class="profile"><strong>'+esc(user.name)+'</strong><p class="small sidebar-subtitle">'+esc(role)+'</p></div><button data-action="logout">Sign out</button></div></aside><div class="main"><header class="top"><div class="top-left"><button type="button" class="mobile-nav-trigger" aria-label="Open navigation" aria-expanded="false" data-mobile-menu>☰</button><button class="toggle" data-action="collapse" aria-label="Toggle navigation">☰</button><div><strong>'+esc(user.name)+'</strong><p class="small muted">'+esc(role)+' · '+esc(user.business)+'</p></div></div><div class="top-right">'+context+location+'</div></header><main class="content" id="content"></main></div></div>';mountAssistant()}
 const content=()=>document.getElementById('content');
 const page=(title,desc,extra='')=>'<div class="pagehead"><div><p class="eyebrow">EZERMATE POS</p><h1>'+esc(title)+'</h1><p class="muted small">'+esc(desc)+'</p></div>'+extra+'</div>';
 async function loadCatalog(){cat=await api('/catalog'+query({branch}));if(!isAdmin())branch=user.branch_id}
@@ -68,7 +137,7 @@ function renewalPrompt(){
  if(user.role!=='OWNER'||!user.expires_at)return '';
  const days=Math.max(0,Math.ceil((new Date(user.expires_at)-Date.now())/86400000));
  if(user.status!=='TRIAL'&&days>7)return '';
- return `<div class="notice">${user.status==='TRIAL'?'Trial':'Subscription'} ends ${esc(localDate(user.expires_at))} ·
+ return `<div class="notice">${user.status==='TRIAL'?'Trial':'Subscription'} ends ${esc(new Date(user.expires_at).toLocaleDateString('en-PH',{timeZone:'Asia/Manila',day:'numeric',month:'short',year:'numeric'}))} ·
   <a href="/#contact">Request pricing or renewal</a></div>`;
 }
 function exportSummary(r,profit,location,start,end){
@@ -105,17 +174,40 @@ async function reports(ticket){
 }
 async function inventory(ticket){if(!branch)return stockOverview(ticket);const movements=await api('/movements'+query({branch}));if(ticket!==version)return;const tracked=cat.products.filter(p=>p.track_stock);content().innerHTML=page('Inventory','Stock balances, thresholds and replenishment','<div class="op-tools">'+(cat.branches.length>1?opButton('transfer','Transfer stock','class="primary"'+(tracked.some(x=>x.active&&Number(x.stock)>0)?'':' disabled title="Add stock at this branch first"')):'')+'<button data-action="refresh">↻ Refresh</button></div>')+'<div class="stats"><div class="card stat"><small>Tracked products</small><b>'+tracked.length+'</b></div><div class="card stat"><small>Low stock</small><b>'+tracked.filter(p=>p.active&&Number(p.stock)<=Number(p.low_threshold)).length+'</b></div></div><section class="card"><h2>Replenish / adjust stock</h2><form data-form="stock"><div class="grid"><label>Product<select name="product" required>'+opt(tracked.map(x=>({...x,name:x.name+' · '+(x.details.unit||'each')})),'','Select item')+'</select></label><label>Quantity change<input type="number" name="delta" step=".001" required placeholder="+10 or -2"></label><label>Low stock threshold<input type="number" name="threshold" min="0" step=".001" value="0" required></label><label>Delivered by / remarks<input name="remarks" required maxlength="250"></label></div><div class="form-actions"><button class="primary" '+(!tracked.length?'disabled':'')+'>Save movement</button></div></form></section><section class="card"><h2>Current stock</h2>'+ (tracked.length?table(['Product','SKU','On hand','Threshold','Status'],tracked.map(p=>[esc(p.name),esc(p.sku),Number(p.stock)+' '+(p.details.unit||'each'),Number(p.low_threshold),'<span class="pill '+(Number(p.stock)<=Number(p.low_threshold)?'bad':'')+'">'+(Number(p.stock)<=Number(p.low_threshold)?'Low stock':'Available')+'</span>'])):empty('No tracked products'))+'</section><section class="card"><h2>Inventory audit</h2>'+ (movements.length?table(['Date','Product','Movement','Change','Balance','User','Remarks'],movements.map(m=>[esc(localDate(m.created_at)),esc(m.name),esc(m.kind),Number(m.delta),Number(m.balance),esc(m.user_name),esc(m.remarks)])):empty('No movements'))+'</section>'}
 function branchesView(){content().innerHTML=page('Branches','Create and manage your business locations')+'<section class="card"><h2>Add branch</h2><form data-form="branch"><div class="grid"><label>Branch name<input name="name" required maxlength="120"></label><label>Address<input name="address" maxlength="250"></label></div><div class="form-actions"><button class="primary">Create branch</button></div></form></section><section class="card"><h2>Your branches</h2>'+ (cat.branches.length?table(['Branch','Address'],cat.branches.map(b=>[esc(b.name),esc(b.address)])):empty('No branches yet'))+'</section>'}
-async function usersView(ticket){const users=await api('/users');if(ticket!==version)return;team=users;content().innerHTML=page('Employees','Assign access, set discount limits and manage staff PINs')+'<section class="card"><h2>Create user</h2><form data-form="user"><div class="grid"><label>Full name<input name="name" required></label><label>Email<input type="email" name="email" required></label><label>Phone<input name="phone" maxlength="32"></label><label>Temporary password<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><label>Role<select name="role"><option>CASHIER</option>'+(user.role==='OWNER'?'<option>ADMIN</option>'+opt(staffRoles):'')+'</select></label><label>Assigned branch<select name="branch">'+opt(cat.branches,'','Select branch')+'</select></label></div><div class="form-actions"><button class="primary">Create user</button></div></form></section><section class="card"><h2>Team members</h2>'+table(['Employee','Role & branch','Status','Permissions','Actions'],users.map(u=>{
+async function usersView(ticket){const users=await api('/users');if(ticket!==version)return;team=users;content().innerHTML=page('Employees','Manage staff roles, branch assignments and discount limits')+'<section class="card"><h2>Create user</h2><form data-form="user"><div class="grid"><label>Full name<input name="name" required></label><label>Email<input type="email" name="email" required></label><label>Phone<input name="phone" maxlength="32"></label><label>Temporary password<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><label>Role<select name="role"><option>CASHIER</option>'+(user.role==='OWNER'?'<option>ADMIN</option>'+opt(staffRoles):'')+'</select></label><label>Assigned branch<select name="branch">'+opt(cat.branches,'','Select branch')+'</select></label></div><div class="form-actions"><button class="primary">Create user</button></div></form></section><section class="card"><h2>Team members</h2>'+table(['Employee','Role & branch','Status','Permissions','Actions'],users.map(u=>{
  const cashier=u.role==='CASHIER',owner=user.role==='OWNER';
- const rights=cashier&&owner?opButton('rights','Edit rights','data-id="'+u.id+'"')+task('staff','Role & PIN',u.id):'';
+ const rights=cashier&&owner?opButton('rights','Edit rights','data-id="'+u.id+'"')+task('staff','Edit role',u.id):'';
  const toggle=u.role==='OWNER'||(!cashier&&!owner)?'':`<button class="${u.active?'caution':''}" data-user="${u.id}" data-active="${!u.active}">${u.active?'Disable':'Enable'}</button>`;
  return [linesOf(u.name,u.email,u.phone),linesOf(staffRoles.find(r=>r.id===u.role_id)?.name||u.role,cashier?branchLabel(u.branch_id):'All branches'),
  statusPill(u.active?'Active':'Disabled',!u.active),cashier?linesOf(u.discount_limit+'% max',u.allow_returns?'Refunds allowed':'No refunds',u.restricted?'Restricted offers':''):'Management',
  toggle?rowTools(rights,toggle):'—'];
  }))+'</section>'}
 function expenses(){content().innerHTML=page('Expenses','Record operating costs by branch')+'<section class="card"><h2>Add expense</h2><form data-form="expense"><div class="grid"><label>Branch<select name="branch" required>'+opt(cat.branches,branch,'Select branch')+'</select></label><label>Description<input name="description" maxlength="250" required></label><label>Amount (PHP)<input name="amount" type="number" min=".01" step=".01" required></label></div><div class="form-actions"><button class="primary">Save expense</button></div></form><p class="muted small">Expenses are included in the dashboard and sales report totals.</p></section>'}
-function account(){content().innerHTML=page('Account','Workspace profile and subscription')+planPanel()+'<section class="card"><h2>'+esc(user.business)+'</h2><p>Name: '+esc(user.name)+'</p><p>Email: '+esc(user.email)+'</p><p>Role: '+esc(user.role_name||user.role)+'</p><p>Plan: '+esc(user.plan)+'</p><p>Status: '+esc(user.status)+'</p><p>Expiry: '+esc(localDate(user.expires_at))+'</p>'+(user.role==='OWNER'?'<div class="row-tools plan-links"><a href="/#pricing" target="_blank" rel="noopener">Explore Ezermate Pro ↗</a><a href="/#contact" target="_blank" rel="noopener">Ask about renewal ↗</a></div>':'')+'<div class="form-actions"><button data-action="logout">Sign out</button></div></section><section id="register-hardware" class="card"></section>'+(user.role==='OWNER'?EzAppearance.editor(user.appearance,user.business):'');EzHardware.mount(document.getElementById('register-hardware'),user);
-const f=document.getElementById('appearance-form');if(f)EzAppearance.preview(f,user.business)}
+function account(){
+ const owner=user.role==='OWNER',staff=user.role==='CASHIER';
+ const role=user.role_name||({OWNER:'Owner',ADMIN:'Administrator',CASHIER:'Cashier'})[user.role];
+ const initials=user.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('');
+ const row=(label,value)=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`;
+ const access=staff?[
+   row('Assigned branch',branchLabel(user.branch_id)),
+   ...(user.pos?[row('Discount limit',user.discount_limit+'%'),row('Refunds',user.allow_returns?'Allowed':'Requires approval')]:[]),
+   ...(!user.pos?[row('Tools',nav.filter(([key])=>canView(key)&&!['account','help'].includes(key)).map(x=>x[2]).join(', ')||'Account only')]:[])
+ ].join(''):row('Access','Back office')+row('Branch access','All branches');
+ content().innerHTML=page('My account',user.business,'<button type="button" data-tour><i data-ez-icon="circle-play"></i> Replay guide</button>')+
+ `<div class="profile-grid">
+   <section class="card identity-card">
+     <div class="identity-heading"><span aria-hidden="true">${esc(initials)}</span><div><h2>${esc(user.name)}</h2><span>${esc(role)}</span></div></div>
+     <dl>${row('Email',user.email)}${owner?row('Branch access','All branches'):row('Business',user.business)}</dl>
+     <button type="button" data-action="logout">Sign out</button>
+   </section>
+   ${owner?planPanel():`<section class="card privileges"><h2><i data-ez-icon="badge-check"></i> Your access</h2><dl>${access}</dl>
+   <p class="small muted">Contact the business owner to update your permissions.</p></section>`}
+ </div>`+(user.pos||isAdmin()?'<section id="register-hardware" class="card"></section>':'')+
+ (owner?EzAppearance.editor(user.appearance,user.business):'');
+ const hardware=R('#register-hardware');
+ if(hardware)EzHardware.mount(hardware,user);
+ const f=R('#appearance-form');if(f)EzAppearance.preview(f,user.business);
+}
 async function render(){const ticket=++version;try{if(!content())return;if(!content().hasChildNodes()&&['dashboard','reports','inventory','users','transactions'].includes(view))content().innerHTML=loadingMarkup();if(!canView(view))view='account';if(view==='goals')await goalView(ticket);
  else if(view==='reports'&&user.tier==='Free')content().innerHTML=page('Reports','Detailed sales analysis')+lockedPanel('Pro','Break down sales by item, category, employee and payment. Your dashboard summary stays available.');
  else if(['clock','kitchen','settings','apps','help'].includes(view))await operationsView(ticket);else if(view==='dashboard')await reports(ticket);else if(view==='reports')await showInsights(ticket);else if(view==='pos')renderPos();else if(view==='catalog')await itemLibrary(ticket);else if(view==='inventory')await warehouseView(ticket);else if(view==='branches'){
@@ -343,11 +435,8 @@ document.addEventListener('submit',async e=>{const f=e.target;if(!f.dataset.form
 if(kind==='login'){await api('/login','POST',b);await start()}
 else if(kind==='register'){await api('/register','POST',{...b,trial:true});
  history.replaceState(null,'',location.pathname);
- root.innerHTML=`<div class="login-side" style="min-height:100vh"><section class="login-card card">
- <h1>Application received</h1><p>We’ll review ${esc(b.business)} and confirm your email before activating the trial.</p>
- <p>Sign in with ${esc(b.email)} to check your status. Your trial starts on activation.</p>
- <button class="primary" data-action="show-login">Sign in</button><p><a href="/#playground">Explore the sample shop</a></p>
- </section></div>`}
+ accessNotice('Application received',`<p>We’ll review ${esc(b.business)} and confirm your email before activating your trial.</p>
+ <p>Sign in with ${esc(b.email)} to check your status. Your trial starts on activation.</p>`,true)}
 else if(kind==='platform-login'){await api('/platform/login','POST',b);await platformLoad()}
 else if(kind==='appearance'){const payload=EzAppearance.normalize(b);user.appearance=await api('/appearance','PATCH',payload);shell();await render();toast('Workspace appearance saved')}
 else if(kind==='dates'){from=b.from;to=b.to;await render()}
@@ -417,7 +506,7 @@ switch(t.dataset.action){
 case'publish-offer':offerDialog();break;
 case'show-register':history.replaceState(null,'',location.pathname+'#register');login(true);break;
 case'show-login':history.replaceState(null,'',location.pathname);login();break;
-case'logout':await api('/logout','POST',{});clearTimeout(toastTimer);document.getElementById('toast').hidden=true;EzHardware.clear();closeMirror();opsTab='';stockTab='overview';user=null;clearRetail();cat={branches:[],categories:[],products:[]};editId=null;from=to=day();login();break;
+case'logout':await api('/logout','POST',{});version++;staffRoles=[];libraryState={...newList(),tab:'list'};stockTab='overview';clearTimeout(toastTimer);document.getElementById('toast').hidden=true;EzHardware.clear();closeMirror();opsTab='';user=null;clearRetail();cat={branches:[],categories:[],products:[]};editId=null;from=to=day();login();break;
 case'platform-logout':await api('/platform/logout','POST',{});platformAuthed=false;accounts=[];inquiries=[];adminFilter=search='';login();break;
 case'platform-refresh':await platformLoad();break;
 case'admin-collapse':adminCollapsed=!adminCollapsed;platformView();break;

@@ -80,12 +80,18 @@ function lockedPanel(plan,copy){
  return `<section class="card plan-block"><span class="pill">${plan}</span><h2>Unlock with Ezermate ${plan}</h2><p>${esc(copy)}</p>${upgradeButton(plan)}</section>`;
 }
 function planPanel(){
- return `<section class="card plan-block"><span class="pill">${esc(user.tier)}${user.status==='TRIAL'?' trial':''}</span>
- <h2>Your plan</h2><p><b>Free</b> · One branch, checkout, receipts, stock adjustments and the sales dashboard.</p>
- <p><b>Pro</b> · Adds more branches, detailed sales reports, purchasing, transfers, timecards and API access.</p>
- <p><b>Business</b> · Adds monthly targets, daily sales needed and progress by branch.</p>
- <div class="op-tools">${user.tier==='Free'||user.status==='TRIAL'?upgradeButton('Pro'):''}
- ${user.tier!=='Business'?upgradeButton('Business'):''}<button data-tour>Replay guide</button></div></section>`;
+ const expires=user.expires_at&&new Intl.DateTimeFormat('en-PH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Manila'}).format(new Date(user.expires_at));
+ const trial=user.status==='TRIAL';
+ const summary={Free:'One branch, checkout, stock balances and sales dashboard.',Pro:'Multi-branch sales, detailed reports, purchasing, transfers, timecards and integrations.',Business:'All Pro tools plus monthly branch targets, daily sales goals and progress tracking.'};
+ return `<section class="card plan-block account-plan">
+ <div class="section-line"><h2><i data-ez-icon="layers"></i> Your plan</h2>
+ <span class="pill">${esc(user.tier)}${trial?' trial':''}</span></div>
+ <p>${summary[user.tier]}</p>
+ ${expires?`<div class="valid-until"><i data-ez-icon="calendar-days"></i> ${trial?'Trial ends':'Access until'} ${esc(expires)}</div>`:''}
+ <div class="op-tools">${user.tier==='Free'||trial?upgradeButton('Pro'):''}
+ ${user.tier!=='Business'?upgradeButton('Business'):''}
+ ${user.status==='PAID'?'<a href="/#contact" target="_blank" rel="noopener">Request renewal</a>':''}
+ <a href="/#pricing" target="_blank" rel="noopener">Compare plans <i data-ez-icon="arrow-up-right"></i></a></div></section>`;
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
@@ -143,7 +149,7 @@ async function goalView(ticket){
 function guideLessons(){
  const all=[];
  const add=(id,page,focus,title,body,tab='')=>{
-   if(platform||canView(page))all.push({id,page,focus,title,body,tab});
+   if(platform||canView(page)===true)all.push({id,page,focus,title,body,tab});
  };
  if(platform){
    add('pipeline','dashboard','.next-steps h2','Follow up with stores','Open a count to see new inquiries, pending applications, trials ending soon or upcoming renewals. Review the owner before activating access.');
@@ -161,17 +167,19 @@ function guideLessons(){
    add('options','catalog','[data-item-tab=modifier]','Offer choices and discounts','Create a modifier such as Milk with priced choices. Assign it when editing an item. Use Discounts for fixed or percentage offers, dates and access limits.','modifier');
    add('inventory','inventory','[data-stock-tab=overview]','Enter opening stock','Select a branch and use Balances to enter a positive quantity change and low stock threshold. Tracked items need stock before checkout. Leave services untracked.');
    if(user.tier!=='Free')add('purchases','inventory','[data-stock-tab=orders]','Receive stock in stages','In Orders, add a supplier and save a purchase order. Receive only what arrived. For transfers, dispatch from the source and record receipt at the destination.');
-   add('team','users','[data-form=user] input,.pagehead h1','Assign a cashier','Create a cashier with a personal login and branch. Review refund and discount permissions. For PIN sign-in, the owner must first register the browser in Settings → POS devices.');
+   add('team','users','[data-task=create-user]','Assign a cashier','Choose Add employee and enter their email, password and assigned branch. The owner can set discount and refund permissions.');
    add('settings','settings','[data-ops-tab=payments]','Prepare the counter','Choose payments and receipt text under Payments & receipts. In Features, enable only the tools you use. Save changes and refresh the register.');
  }
- add('printer','account','#register-hardware h2','Test the printer and drawer','In Account, select your connection and 58 or 80 mm paper. Run a test print. Test the drawer only when connected to a compatible printer and you are authorized to open it.');
+ if(user.pos)add('cashier-start','pos','.register-head h1','Welcome to your register','Check your name and assigned branch before taking orders. Your receipts are in Transactions. Open Account to check your permissions or sign out.');
+ if(isAdmin())add('printer','account','#register-hardware h2','Test the printer and drawer','In Account, select your connection and 58 or 80 mm paper. Run a test print. Test the drawer only when connected to a compatible printer and you are authorized to open it.');
  if(user.pos){
+   add('cashier-print','account','#register-hardware h2','Prepare your printer','Select the printer connection and paper size for this browser. Save and run a test print. Ask a manager for help with the cash drawer.');
    add('shift','shifts','[data-op=open],[data-op=close]','Count the opening float','Open a shift with the cash already in the drawer. Use Pay in and Pay out for other movements. After all pending sales sync, count cash and close the shift.');
    add('scan-art','pos','#product-search','Find the right item','Tap a category icon or search across all items. Scan a SKU and press Enter. Select variants and extras, then check quantities and available stock.');
-   add('basket','pos','.ticket-head','Review the ticket','Tap a quantity to correct it. Add a customer before applying points. Use Hold if enabled to save an unpaid order, then use Held tickets to recall it.');
+   add('basket','pos','.ticket-head','Review the ticket','Tap a quantity to correct it. Add a customer before applying points.'+(user.preferences.held===false?'':' Use Hold to save a ticket and Held tickets to recall it.'));
    add('pay','pos','.pay-options','Confirm the payment','Check the total, select the payment type and enter cash tendered. For GCash or card, verify payment separately before entering the reference. Tap Checkout once and wait for confirmation.');
    add('cash-sync','pos','[data-queue-status]','If the internet drops','Keep this register open. For simple cash tickets choose Save pending cash. Check Pending cash before closing a shift. Reconnect to sync, then reprint from Transactions. Never charge twice.');
-   add('returns','transactions','.pagehead h1','Find a receipt','Use Transactions to review or reprint a completed sale. If authorized, check the reason and whether the goods returned to stock before confirming a refund.');
+   add('returns','transactions','.pagehead h1','Find a receipt','Use Transactions to review or reprint a completed sale. '+(user.allow_returns?'Check the reason and returned stock before confirming a refund.':'Ask an authorized manager for refunds.'));
  }
  add('members','members','.pagehead h1','Recognize returning customers','Create a customer with a unique code or import a CSV using the template. Check their history before editing a record or offering loyalty rewards.');
  add('clock','clock','.pagehead h1','Record working hours','Clock in at the start of work and clock out at the end. Timecards track hours separately from drawer shifts. Starting a timecard requires Pro.');
@@ -180,12 +188,12 @@ function guideLessons(){
  if(isAdmin()){
    add('cash-audit','transactions','[data-cash-history]','Review cash conflicts','If a pending cash ticket fails to sync, help the cashier check Transactions before re-entering anything. Reconciliation history shows tickets that staff marked as settled separately.');
    add('csv','dashboard','#download-summary','Take a sales snapshot','Apply your date range and check the branch before downloading. Refresh updates the figures. Download sales CSV saves the current summary.');
-   if(user.tier==='Business')add('goals','goals','[data-goal],.pagehead h1','Set a branch target','The owner enters a monthly sales goal per branch. Check remaining sales and the daily pace needed. Goals repeat each month until changed or set to zero.');
-   add('plans','account','.plan-block h2','Compare your access','Free covers basic selling. Pro adds purchasing, timecards, integrations and detailed reports. Business adds branch sales targets. Owners can request a quote here without changing the subscription.');
+   if(user.tier==='Business'&&user.role==='OWNER')add('goals','goals','[data-goal],.pagehead h1','Set a branch target','The owner enters a monthly sales goal per branch. Check remaining sales and the daily pace needed. Goals repeat each month until changed or set to zero.');
+   if(user.role==='OWNER')add('plans','account','.plan-block h2','Compare your access','Free covers basic selling. Pro adds purchasing, timecards, integrations and detailed reports. Business adds branch sales targets. Owners can request a quote here without changing the subscription.');
  }
  if(['local','commands'].includes(user.assistant?.mode)){
    add('assistant-ask','account','#ezer-launch','Ask Ezer AI',user.role==='CASHIER'?'Ask “My sales yesterday” for your own net sales and order count at this branch. Questions use local records and never consume AI credits.':'Ask about sales or stock in your selected branch. Ask “Which branch has the lowest stock of Milk?” to compare locations. Questions use local records and never consume AI credits.');
-   if(user.assistant.mode==='commands')add('assistant-create','account','#ezer-launch','Create items with a command','Only owners can choose Command. Give the category, item, price and cost or tracked ingredients. Each draft request uses one command credit. Check the preview and confirm within 10 minutes to save.');
+   if(user.role==='OWNER'&&user.assistant.mode==='commands')add('assistant-create','account','#ezer-launch','Create items with a command','Only owners can choose Command. Give the category, item, price and cost or tracked ingredients. Each draft request uses one command credit. Check the preview and confirm within 10 minutes to save.');
  }
  add('help','help','[data-tour]','You’re ready','Return to Help to replay this walkthrough, read setup instructions or contact support. New lessons appear here automatically on your next sign-in. Finish to start using your workspace.');
  return all;
@@ -245,15 +253,17 @@ async function runGuide(replay=false){
    }
    box.style.left=(w-box.offsetWidth)/2+'px';box.style.top=Math.max(0,y)+'px';
  }
- const ro=new ResizeObserver(place);ro.observe(dlg);ro.observe(box);
+ const ro=new ResizeObserver(()=>{if(!busy)place()});ro.observe(dlg);ro.observe(box);
  async function draw(){
    busy=true;
+   ring.hidden=true;
    const l=lessons[i];
    next.disabled=true;back.disabled=true;
    R('#lesson-step',dlg).textContent=(i+1)+' / '+lessons.length;
    R('progress',dlg).value=i+1;
-   R('#lesson-title',dlg).textContent=l.title;R('#lesson-body',dlg).textContent=l.body;
    next.textContent=i===lessons.length-1?'Finish':'Next →';
+   R('#lesson-title',dlg).textContent=l.title;R('#lesson-body',dlg).textContent=l.body;
+   dlg.setAttribute('aria-busy','true');
    if(platform){adminView=l.page;platformView()}
    else{
      view=l.page;opsTab='';stockTab='overview';libraryState={...newList(),tab:l.tab||'list'};
@@ -261,10 +271,10 @@ async function runGuide(replay=false){
      if(view==='catalog'){version++;catalogView()}else await render();
    }
    await new Promise(requestAnimationFrame);
-   place();next.disabled=false;back.disabled=i===0;next.focus({preventScroll:true});busy=false;
+   place();dlg.removeAttribute('aria-busy');next.disabled=false;back.disabled=i===0;next.focus({preventScroll:true});busy=false;
  }
  async function finish(){
-   busy=true;next.disabled=back.disabled=true;
+   busy=true;ring.hidden=true;next.disabled=back.disabled=true;
    const ids=[...new Set([...seen,...lessons.map(l=>l.id)])];
    if(platform){try{localStorage.setItem(key,JSON.stringify(ids))}catch{}adminView=initial;platformView()}
    else{
@@ -307,10 +317,10 @@ function cashReservations(){
 }
 function paintQueue(){
  if(!user?.pos||view!=='pos')return;
- const btn=R('[data-queue-status]'),note=R('#connection-note');
+ const btn=R('.register-head [data-queue-status]'),note=R('#connection-note');
  if(!btn||!note)return;
  const rows=pendingCash(),n=rows.length;
- btn.textContent=syncing?'Syncing…':'Pending cash · '+n;
+ R('[data-queue-label]',btn).textContent=syncing?'Syncing…':'Pending cash · '+n;
  note.hidden=navigator.onLine&&!n;
  note.className=note.hidden?'':'queue-alert';
  note.textContent=(navigator.onLine?'':'Offline · Keep this register open. ')+(n?money(rows.reduce((s,r)=>s+r.sale.expected,0))+' pending on this browser. '+(rows.some(r=>r.error)?'Review conflicts before closing.':'Sync before closing your shift.'):'Only simple cash tickets can be saved locally.');

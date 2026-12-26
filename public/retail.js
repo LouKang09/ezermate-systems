@@ -171,8 +171,8 @@ function tileList(){
    const category=cat.categories.find(a=>a.id===p.category_id);
    const disabled=list.every(noStock);
    const price=Math.min(...list.map(a=>Number(a.price_cents)));
-   const stock=disabled?'Unavailable':user.preferences.low&&list.some(x=>x.track_stock&&+x.stock<=+x.low_threshold)?'Low stock · '+Number(p.stock):list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Bundle':'Untracked';
-   return `<button class="tile merch" data-choose="${p.id}" style="--item:${esc(p.color)}" ${disabled?'disabled':''}>
+   const stock=disabled?'Unavailable':user.preferences.low&&list.some(x=>x.track_stock&&+x.stock<=+x.low_threshold)?'Low stock · '+Number(p.stock):list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Bundle':'Stock not tracked';
+   return `<button class="tile merch" aria-pressed="${qty>0}" data-choose="${p.id}" style="--item:${esc(p.color)}" ${disabled?'disabled':''}>
      <span class="item-group">${esc(category?.name)}${qty?`<strong>${qty}</strong>`:''}</span>
      ${thumb(p.details,p.color)}<b title="${esc(p.details.description)}">${esc(list.length>1?p.variant_group:p.name)}</b>
      <span class="item-price">${list.length>1?list.some(a=>a.details.variable)?'View prices':'From '+money(price):sellPrice(p)}</span>
@@ -200,11 +200,11 @@ function renderPos(){
  const tender=state.tender??(total/100).toFixed(2);
  const oldScroll=R('.ticket-items')?.scrollTop||0;
  content().innerHTML=`<div class="register-head"><div><h1>Point of Sale</h1><button class="shift-link" ${prefs.shifts===false?"hidden":""} data-view="shifts">${currentShift?'● Shift open':'Open shift'} →</button></div>
- <div class="op-tools"><button type="button" data-queue-status>Pending cash</button>${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
+ <div class="op-tools"><button type="button" data-queue-status>${opIcon('cloud-upload')}<span data-queue-label>Pending cash</span></button>${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
  <button data-view="account" data-action="printer-settings">Printer settings</button></div></div>
  <div id="connection-note" hidden></div>
  <div class="register-layout">
- <section class="shop"><input type="search" id="product-search" aria-label="Search products or scan SKU" placeholder="Search items or scan SKU + Enter" value="${esc(search)}" autocomplete="off">
+ <section class="shop"><input type="search" id="product-search" aria-label="Search products or scan SKU" placeholder="Find an item or scan a SKU" value="${esc(search)}" autocomplete="off">
  <div class="categories">${[{id:'',name:'All items'},...cat.categories].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${c.photo?thumb(c,c.color):""}${esc(c.name)}</button>`).join('')}</div>
  ${prefs.warn&&cat.products.some(noStock)?'<details><summary>Unavailable items · '+cat.products.filter(noStock).length+'</summary>'+cat.products.filter(noStock).map(x=>esc(x.name)).join(', ')+'</details>':''}
  <div id="merch" class="tiles">${tileList()}</div></section>
@@ -213,7 +213,7 @@ function renderPos(){
  <div>${prefs.held===false?'':opButton('hold','Hold',cart.size?'':'disabled')} ${opButton('clear','Clear')}</div></div>
  <div class="ticket-tools">${opButton('attach',opIcon('user-round-plus')+' '+(state.member?esc(state.member.name)+' · '+state.member.points+' pts':'Add customer'))}
  ${user.discount_limit?opButton('discount',state.deal?esc(state.deal.name):state.discount?state.discount+'% off':'Discount'):''}</div>
- <div class="ticket-items">${productRows||empty('Tap a product to start a ticket.')}</div>
+ <div class="ticket-items">${productRows||empty('Tap an item or scan its SKU to start a sale.')}</div>
  ${invalid?'<p role="alert" class="op-error">Check stock or remove unavailable items.</p>':''}
  ${discount||redeemed?`<div class="bill-row">Subtotal <span>${money(gross)}</span></div>
  <div class="bill-row">Discounts & rewards <span>−${money(discount+redeemed*100)}</span></div>`:''}

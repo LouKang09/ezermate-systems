@@ -3,7 +3,7 @@ import {warehouse} from './warehouse.mjs';
 import {receiptLines} from './merchandise.mjs';
 
 export function operations(deps){
- const {q,need,id,str,integer,admin,branchFor,register,hash,token,pw,verify,email,active,cookie,getCookie,limit}=deps;
+ const {q,need,id,str,integer,admin,branchFor,register,hash,token,verify,active,limit}=deps;
  const documents=warehouse(deps);
  const optional=(v,n=120)=>v?.trim()?str(v,n):'';
  const owner=u=>need(u.role==='OWNER','Owner access required',403);
@@ -14,20 +14,6 @@ export function operations(deps){
   const h=(await q('SELECT password_hash FROM ez_users WHERE id=$1',[u.id])).rows[0];
   need(typeof b.password==='string'&&b.password.length<=128&&verify(b.password,h.password_hash),'Check owner password',403);
  };
- async function pin(req,b){
-  const e=email(b.email),device=hash(getCookie(req,'ez_register'));
-  limit(req,'pin'+hash(device+e));limit(req,'device'+device);
-  need(/^\d{6}$/.test(b.pin)&&typeof b.pin==='string','Enter six digits');
-  const row=(await q(`SELECT u.id,u.pin_hash,d.id device FROM ez_users u JOIN ez_devices d ON u.workspace_id=d.workspace_id AND u.branch_id=d.branch_id
-   LEFT JOIN ez_roles r ON u.workspace_id=r.workspace_id AND r.id=u.role_id
-   WHERE u.email=$1 AND u.active AND u.role='CASHIER' AND (u.role_id IS NULL OR r.grants->>'pos'='true')
-   AND d.digest=$2 AND NOT d.revoked AND d.expires_at>now()`,[e,device])).rows[0];
-  need(verify(b.pin,row?.pin_hash||'0:'+'0'.repeat(128))&&row,'Check PIN, employee and registered device',401);
-  const t=token();
-  changed(await q(`INSERT INTO ez_sessions(token_hash,user_id,expires_at,device_id)
-   SELECT $1,id,now()+interval '8 hours',$3 FROM ez_users WHERE id=$2 AND pin_hash=$4`,[hash(t),row.id,row.device,row.pin_hash]));
-  return cookie('ez_pos_session',t,28800);
- }
  async function connect(req,path){
   const scope=path.split('/')[2],key=req.headers.authorization||'';
   const reads={
@@ -77,31 +63,24 @@ export function operations(deps){
      need(r,'Unknown role');
      if(!r.grants.pos)await canDisablePOS(db,w,'id',key);
     }
-    const reset=b.clear===true||!!b.pin;
-    if(b.pin)need(typeof b.pin==='string'&&/^\d{6}$/.test(b.pin),'Use six digits');
-    changed(await db(`UPDATE ez_users SET phone=$3,role_id=$4,pin_hash=CASE WHEN $5 THEN $6 ELSE pin_hash END
-      WHERE workspace_id=$1 AND id=$2 AND role='CASHIER'`,[w,key,optional(b.phone,32),role,reset,b.pin?pw(b.pin):null]));
-    if(reset)await db('DELETE FROM ez_sessions WHERE user_id=$1 AND device_id IS NOT NULL',[key]);
+    need(b.pin===undefined,'Use email and password to sign in.');
+    changed(await db(`UPDATE ez_users SET phone=$3,role_id=$4
+      WHERE workspace_id=$1 AND id=$2 AND role='CASHIER'`,[w,key,optional(b.phone,32),role]));
     return ok;
    });
   }
-  if(path==='/devices'||path==='/apps'){
+  if(path==='/apps'){
    owner(u);
-   const apps=path==='/apps',table=apps?'ez_apps':'ez_devices';
-   if(method==='GET')return (await q(`SELECT name,id,created_at,expires_at,revoked,${apps?'scopes,last_used':'branch_id'} FROM ${table} WHERE workspace_id=$1 ORDER BY created_at DESC`,[w])).rows;
-   if(method==='PATCH')return changed(await q(`UPDATE ${table} SET revoked=true WHERE workspace_id=$1 AND id=$2`,[w,id(b.id)]));
+
+   if(method==='GET')return (await q(`SELECT name,id,created_at,expires_at,revoked,scopes,last_used FROM ez_apps WHERE workspace_id=$1 ORDER BY created_at DESC`,[w])).rows;
+   if(method==='PATCH')return changed(await q(`UPDATE ez_apps SET revoked=true WHERE workspace_id=$1 AND id=$2`,[w,id(b.id)]));
    await ownerConfirm(u,b,req);
-   const key=(apps?'ez_':'')+token(),v=[w,randomUUID(),str(b.name,80),hash(key)];
-   if(apps){
+   const key='ez_'+token(),v=[w,randomUUID(),str(b.name,80),hash(key)];
+
     const scopes=['items','stock','sales'].filter(k=>b[k]===true);
     need(scopes.length,'Choose at least one read permission');
     await q(`INSERT INTO ez_apps(workspace_id,id,name,digest,scopes,expires_at) VALUES($1,$2,$3,$4,$5,now()+$6::int*interval '1 day')`,[...v,scopes,integer(b.days,1,90)]);
     return {key};
-   }
-   const br=await branchFor(u,b.branch);
-   await q('INSERT INTO ez_devices(workspace_id,id,name,digest,branch_id) VALUES($1,$2,$3,$4,$5)',[...v,br]);
-   res.setHeader('Set-Cookie',cookie('ez_register',key,90*86400));
-   return ok;
   }
   if(a==='PATCH /settings'){
    owner(u);
@@ -152,7 +131,7 @@ export function operations(deps){
    (EXISTS(SELECT 1 FROM ez_shifts WHERE cashier_id=u.id AND ended IS NULL) OR EXISTS(SELECT 1 FROM ez_held WHERE cashier_id=u.id))`,[w,key]);
   need(!open.rowCount,'Close shifts and held tickets before removing POS access',409);
  }
- return {route,pin,connect,messages};
+ return {route,connect,messages};
 }
 
 // Daily opt-in summary. Claim the local day before delivery across replicas.

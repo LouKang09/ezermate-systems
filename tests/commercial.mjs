@@ -291,22 +291,17 @@ console.log('PASS item import rollback, measured inventory, option validation, b
  assert.equal((await owner('/kitchen')).length,0);
  await owner('/roles',{name:'Supervisor',reports:true});
  const role=(await owner('/roles'))[0].id;
- await owner('/staff',{id:operator.id,role,pin:'321123'},'PATCH');
+ await owner('/staff',{id:operator.id,role},'PATCH');
  await cashier('/checkout',payload,'POST',403);
  await cashier(report);
  await cashier(report+'&branch='+destination,undefined,'GET',403);
  await cashier('/members',undefined,'GET',403);
  await owner('/roles',{id:role,name:'Supervisor',reports:true,pos:true},'PATCH');
  const pin={email:operator.email,pin:'321123'};
- await session()('/pin',pin,'POST',401);
- const device=session();
- await device('/login',{email:'gamma@example.invalid',password});
- await device('/devices',{password,branch,name:'Register 1'});
- await device('/pin',pin);
- assert.equal((await device('/me')).id,operator.id);
- await device(report,undefined,'GET',403);
- await owner('/devices',{id:(await owner('/devices'))[0].id},'PATCH');
- await device('/me',undefined,'GET',401);
+ await session()('/pin',pin,'POST',410);
+ await owner('/devices',{password,branch,name:'Register 1'},'POST',410);
+ await owner('/staff',{id:operator.id,role,pin:'321123'},'PATCH',400);
+ await cashier(report);
  const token=await owner('/apps',{password,name:'Inventory',stock:true,days:7});
  const read=scope=>fetch(origin+'/api/pos/connect/'+scope,{headers:{authorization:'Bearer '+token.key}});
  assert.equal((await read('sales')).status,403);
@@ -318,5 +313,5 @@ console.log('PASS item import rollback, measured inventory, option validation, b
  const thread=(await platform('/platform/threads'))[0];
  await platform('/platform/messages?workspace='+thread.workspace_id,{body:'Reply'});
  assert.equal((await owner('/messages?channel=support'))[1].body,'Reply');
- console.log('PASS settings, timecards, restricted offers, kitchen queue, scoped roles, PINs, revocation, API scopes and private support');
+ console.log('PASS settings, timecards, restricted offers, kitchen queue, scoped roles, PIN retirement, token revocation, API scopes and private support');
 }

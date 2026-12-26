@@ -29,14 +29,14 @@ nav,.actions{gap:clamp(16px,2.2vw,33px)}
 .white{background:white;color:var(--ink);border:1px solid #ccd8ed;box-shadow:0 3px 6px #12367806}
 .white svg{color:var(--blue)}
 .white:hover{color:var(--blue);background:#f7faff}
-.hero{overflow:hidden;background:radial-gradient(ellipse at 88% 80%,#c3ddff 0%,transparent 45%),linear-gradient(110deg,#f9fbff 8%,#eaf3ff 65%,#dfebff);position:relative}
+.hero{overflow:hidden;background:radial-gradient(ellipse at 80% 78%,#cddfff 0%,transparent 47%),linear-gradient(110deg,#fbfcff 8%,#f1f6ff 65%,#e5efff);position:relative}
 .hero:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(#477acf40 1px,transparent 1.2px) 0 0/19px 19px;mask-image:linear-gradient(110deg,transparent 45%,black)}
 .intro{display:grid;grid-template-columns:.9fr 1.1fr;gap:var(--gap);align-items:center;position:relative;padding:clamp(44px,5.8vw,88px) 0}
 .eyebrow,.label{font-size:.81rem;font-weight:780;letter-spacing:.1em;text-transform:uppercase;color:#154fc8}
 .eyebrow{gap:11px}
 .flag{width:24px;height:16px;display:block;border-radius:3px;background:radial-gradient(circle at 20% 50%,#ffd000 2px,transparent 2.5px),conic-gradient(from 234deg at 48% 50%,white 72deg,transparent 0),linear-gradient(#1746bc 50%,#ed3145 50%);box-shadow:0 1px 5px #113a872e}
 h1,h2,h3{font-weight:740;text-wrap:balance}
-h1{font-size:clamp(3.4rem,5.55vw,5.2rem);line-height:1.015;letter-spacing:-.067em;margin:24px 0}
+h1{font-size:clamp(3.4rem,5.3vw,4.8rem);line-height:1.055;letter-spacing:-.06em;margin:24px 0}
 em{font-style:normal;color:var(--blue)}
 p{color:var(--body);line-height:1.65}
 .pitch p,.split>div:first-child p{max-width:455px;font-size:clamp(1.02rem,1.48vw,1.22rem)}
@@ -92,7 +92,13 @@ button[aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 5p
 h2{font-size:clamp(2rem,3.6vw,3.4rem);letter-spacing:-.055em;line-height:1.08;margin:14px 0 22px}
 h3{font-size:1.32rem;letter-spacing:-.036em;line-height:1.3}
 .benefits,.split{display:grid;gap:var(--gap)}
-.benefits{grid-template-columns:repeat(3,1fr);margin-top:44px}
+.benefits{grid-template-columns:repeat(3,1fr);gap:clamp(14px,2vw,24px);margin-top:36px}
+.benefits article{border:1px solid var(--rule);padding:clamp(20px,2.2vw,32px);border-radius:20px;box-shadow:0 5px 20px #16397306}
+.benefits article:nth-child(2)>svg{color:#087561;background:#def7ef}
+.benefits article:nth-child(3)>svg{color:#6147b7;background:#f0edff}
+#features h2{max-width:24ch}
+#features .label{letter-spacing:.14em}
+#features h3{letter-spacing:-.027em}
 article>svg,.roles svg{background:#eaf2ff;color:var(--blue);width:50px;height:50px;padding:12px;border-radius:15px;margin-bottom:20px}
 article p,.roles p{margin-top:10px}
 .split{grid-template-columns:.9fr 1.1fr}
@@ -159,7 +165,7 @@ footer b{margin-right:auto}
  #menu{padding:5px}
  .intro{padding:40px 0;gap:34px}
  .eyebrow,.label{font-size:.69rem}
- h1{font-size:clamp(2.54rem,9vw,3.45rem);margin:17px 0;line-height:1.07}
+ h1{font-size:clamp(2.35rem,11vw,3.45rem);margin:17px 0;line-height:1.07}
  .pitch p{font-size:1rem;line-height:1.55}
  .pitch small{display:block;font-size:.74rem}
  .ctas{gap:8px;margin:22px 0 12px}

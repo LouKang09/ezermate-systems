@@ -1,3 +1,4 @@
+import {expiredQty} from './lots.mjs';
 import {randomUUID} from 'node:crypto';
 import {warehouse} from './warehouse.mjs';
 import {receiptLines} from './merchandise.mjs';
@@ -141,10 +142,10 @@ export async function sendStockDigest(q,active){
   AND (now() AT TIME ZONE 'Asia/Manila')::time >= '08:00' AND NOT EXISTS
   (SELECT 1 FROM ez_stock_digest d WHERE d.workspace_id=w.id AND d.day=(now() AT TIME ZONE 'Asia/Manila')::date)`)).rows;
  for(const w of workspaces.filter(active)){
-  const rows=(await q(`SELECT b.name branch,p.name,p.sku,coalesce(s.qty,0) qty FROM ez_products p
+  const rows=(await q(`SELECT b.name branch,p.name,p.sku,coalesce(s.qty,0)-${expiredQty} qty FROM ez_products p
    JOIN ez_branches b ON p.workspace_id=b.workspace_id AND b.active
    LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=b.id
-   WHERE p.workspace_id=$1 AND p.active AND p.track_stock AND coalesce(s.qty,0)<=coalesce(s.low_threshold,0) ORDER BY 1,2`,[w.id])).rows;
+   WHERE p.workspace_id=$1 AND p.active AND p.track_stock AND coalesce(s.qty,0)-${expiredQty}<=coalesce(s.low_threshold,0) ORDER BY 1,2`,[w.id])).rows;
   if(!rows.length)continue;
   const claim=(await q(`INSERT INTO ez_stock_digest VALUES($1,(now() AT TIME ZONE 'Asia/Manila')::date) ON CONFLICT DO NOTHING RETURNING day::text`,[w.id])).rows[0];
   if(!claim)continue;

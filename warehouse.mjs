@@ -1,3 +1,4 @@
+import {changeLots} from './lots.mjs';
 import {randomUUID} from 'node:crypto';
 
 export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
@@ -31,7 +32,11 @@ export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
     const cancel=b.cancel===true,event={by:u.name,at:new Date(),cancel,received:[]};
     let state=cancel?'Closed':'Received';
     if(kind==='Transfer'){
-     for(const l of lines)await move(cancel?br:destination,l.id,l.qty,cancel?'RECALL':'RECEIVE',note);
+     for(const l of lines){
+       const target=cancel?br:destination,reason=cancel?'RECALL':'RECEIVE';
+       await move(target,l.id,l.qty,reason,note);
+       await changeLots(db,u,target,l.id,l.lots||[],reason,key);
+     }
     }else if(!cancel){
      need(kind==='Purchase'&&Array.isArray(b.received)&&b.received.length===lines.length);
      for(const [i,l] of lines.entries()){
@@ -73,8 +78,8 @@ export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
     if(kind==='Adjustment')need(qty!==0,'Enter a nonzero change');
     if(kind==='Transfer'||(kind==='Production'&&lines.length))delta=-qty;
     if(kind==='Purchase')delta=0;
-    if(delta)await move(br,p.id,delta,kind.toUpperCase(),note);
-    lines.push({id:p.id,sku:p.sku,name:p.name,unit:p.details.unit||'each',qty,before,delta,received:0,cost:kind==='Purchase'?integer(l.cost):Number(p.cost_cents)});
+    const lots=delta?await move(br,p.id,delta,kind.toUpperCase(),note):[];
+    lines.push({...(kind==='Transfer'?{lots}:{}),id:p.id,sku:p.sku,name:p.name,unit:p.details.unit||'each',qty,before,delta,received:0,cost:kind==='Purchase'?integer(l.cost):Number(p.cost_cents)});
    }
    const state=kind==='Transfer'?'In transit':kind==='Purchase'?'Ordered':'Posted';
    await db(`INSERT INTO ez_documents(workspace_id,id,branch_id,destination,supplier,kind,state,lines,note,author)

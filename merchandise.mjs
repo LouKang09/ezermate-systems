@@ -56,6 +56,7 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    if(old){
      const changedUnit=(old.details.unit||'each')!==unit;
      if(changedUnit||!b.track||b.active===false)await checkPending(db,w,[key]);
+     if(!b.track)need(!(await db('SELECT 1 FROM ez_lots WHERE workspace_id=$1 AND product_id=$2 AND qty>0 LIMIT 1',[w,key])).rowCount,'Resolve stock batches before turning off tracking.',409);
      if(changedUnit)need(!(await db('SELECT 1 FROM ez_stock WHERE workspace_id=$1 AND product_id=$2 AND qty<>0',[w,key])).rowCount,'Clear on-hand stock before changing units');
      if(changedUnit||!b.track)need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND details->'recipe' @> $2::jsonb",[w,JSON.stringify([{product:key}])])).rowCount,'Update bundles using this component first');
    }

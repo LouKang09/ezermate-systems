@@ -13,7 +13,7 @@ async function assistantSettings(el){
    const {mode,configured,usage,changes}=settings;
    const copy={
      hold:'Show only a coming-soon message in the chatbox. Block questions and commands.',
-     local:'Answer sales and stock questions from store records. Cashiers see only their own sales in their assigned branch. No OpenAI calls.',
+     local:'Answer sales, stock, expiry and Business Health questions from store records. Cashiers see only their own sales in their assigned branch. No OpenAI calls.',
      commands:'Include local questions. Let owners send catalog instructions to OpenAI and confirm drafts. Each attempt can incur a charge.'
    };
    pageRoot.innerHTML=`<section class="card"><div class="section-line"><h2>Release mode</h2><span class="pill">`+esc(releaseModes[mode])+`</span></div>
@@ -84,7 +84,7 @@ function mountAssistant(){
 
 function assistantChat(dlg,body,state,actor){
  const owner=state.mode==='commands',mine=user.role==='CASHIER';
- const questions=mine?['My sales today','My sales yesterday','My sales this week']:['Sales yesterday','Low stock','What branch has the lowest stocks?'];
+ const questions=mine?['My sales today','My sales yesterday','My sales this week']:['Sales yesterday','Business health','Expiring stock','Low stock','What branch has the lowest stocks?'];
  const scope=mine?'Your sales only':cat.branches.find(b=>b.id===branch)?.name||'All branches';
  body.innerHTML=`<div class="ai-tabs"><button type="button" aria-pressed="true">Ask</button>`+
    (owner?'<button type="button" aria-pressed="false">Command</button>':'')+`</div>
@@ -117,7 +117,7 @@ function assistantChat(dlg,body,state,actor){
    input.maxLength=command?1200:500;
    input.placeholder=command?'Create Coffee and add a Latte for ₱120, cost ₱45':mine?'My sales yesterday':'Stock for Milk';
    message(command?'Create one category and up to 10 items. Include price and cost or existing tracked ingredients with units. Only your instruction is sent to OpenAI. Each attempt uses a credit. Review before saving.':
-     scope+' · Philippine time\n'+(mine?'Ask about your sales today, yesterday, this week or this month.':'Ask about sales or stock. Include a product name or SKU to compare its quantity across branches.'));
+     scope+' · Philippine time\n'+(mine?'Ask about your sales today, yesterday, this week or this month.':'Ask about business health, expiry, sales or stock. Include a product name or SKU to compare its quantity across branches.'));
    if(!command)questions.forEach(t=>action(t,()=>{if(!busy){input.value=t;form.requestSubmit()}}));
    sync();
  }

@@ -1,3 +1,5 @@
+import {growth} from './growth.mjs';
+import {expiredQty} from './lots.mjs';
 import {assistant} from './assistant.mjs';
 import {operations,sendStockDigest} from './operations.mjs';
 import {receiptLines,validArtwork} from './merchandise.mjs';
@@ -27,6 +29,10 @@ const q=(s,p=[])=>pool.query(s,p);
 async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');const r=await fn((s,p=[])=>c.query(s,p));await c.query('COMMIT');return r}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
 let ready=false;
 export async function initPos(){if(!pool)return;await q(await readFile(new URL('./pos-schema.sql',import.meta.url),'utf8'));ready=true;
+ if(process.env.RESEND_API_KEY){
+   const run=()=>commercial.sendReports().catch(()=>console.error('Scheduled delivery unavailable'));
+   setInterval(run,300000).unref();
+ }
  if(process.env.RESEND_API_KEY)setInterval(()=>sendStockDigest(q,active).catch(()=>console.error('Stock digest failed')),900000).unref();
 }
 export const posReady=()=>ready;
@@ -50,11 +56,19 @@ async function platform(req){const t=getCookie(req,'ez_platform_session'),k=proc
 const admin=u=>need(['OWNER','ADMIN'].includes(u.role),'Administrator access required',403);
 async function branchFor(u,value,allowAll=false,query=q){if(u.role==='CASHIER'){need(!value||value===u.branch_id,'Branch access denied',403);value=u.branch_id}if(!value&&allowAll)return null;value=id(value);const r=await query('SELECT id FROM ez_branches WHERE workspace_id=$1 AND id=$2 AND active',[u.workspace_id,value]);need(r.rowCount,'Branch not found',404);return value}
 const register=retail({q,tx,need,id,str,integer,admin,branchFor,color});
-const ezer=assistant({q,tx,need,str,id,integer,active,tierOf,register,branchFor});
+const commercial=growth({q,tx,need,str,id,integer,admin,active,tierOf,register,branchFor,hash,token,email,pass,pw});
+const ezer=assistant({localAnswer:commercial.localAnswer,q,tx,need,str,id,integer,active,tierOf,register,branchFor});
 const ops=operations({q,need,id,str,integer,admin,branchFor,register,hash,token,verify,active,limit});
 async function scoped(req,res,path){
  const method=req.method;if(!['GET','POST','PATCH'].includes(method))throw error(405,'Method not allowed');if(method!=='GET')origin(req);
  const b=method==='GET'?{}:await body(req),url=new URL(req.url,'http://localhost'),query=url.searchParams;
+ if(method==='POST'&&['/forgot','/reset'].includes(path)){
+   limit(req,'recovery');return send(res,200,await commercial.recover(path,b));
+ }
+ if(path==='/store'){
+   if(method!=='GET')limit(req,'pickup');
+   return send(res,200,await commercial.store(method,query,b));
+ }
  if(path==='/pin'||path==='/devices')throw error(410,'Register sign-in has been retired. Sign in with email and password.');
  if(method==='GET'&&path.startsWith('/connect/'))return send(res,200,await ops.connect(req,path));
  if(path==='/offer'&&method==='GET'){
@@ -184,6 +198,7 @@ async function scoped(req,res,path){
  if(path==='/me'&&method==='GET')return send(res,200,{...u,access:!!active(u),assistant:active(u)?await ezer.status(u):null});
  if(path==='/logout'&&method==='POST'){await q('DELETE FROM ez_sessions WHERE token_hash=$1',[hash(getCookie(req,'ez_pos_session'))]);return send(res,200,{ok:true},cookie('ez_pos_session','',0))}
  need(active(u),'Account access, application or subscription is blocked. Contact Ezermate.',403);
+ if(path.startsWith('/growth/'))return send(res,200,await commercial.route(u,path,method,b,query));
  if(path==='/guide'&&method==='POST'){
    need(Array.isArray(b.lessons)&&b.lessons.length>0&&b.lessons.length<=40&&b.lessons.every(k=>typeof k==='string'&&/^[a-z0-9-]{1,48}$/.test(k)),'Invalid lessons');
    await q('UPDATE ez_users SET guide_steps=ARRAY(SELECT DISTINCT unnest(guide_steps||$3::text[])) WHERE workspace_id=$1 AND id=$2',[w,u.id,b.lessons]);
@@ -258,7 +273,7 @@ async function scoped(req,res,path){
      FROM ez_branches b WHERE b.workspace_id=$1 AND b.active ORDER BY b.name`,[w]);
    return send(res,200,r.rows);
  }
- if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color,photo FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,p.variant_group,p.extras,p.details,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0) AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows,rules:await register.rules(w,u.role==='CASHIER')})}
+ if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color,photo FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,p.variant_group,p.extras,p.details,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0)-CASE WHEN $3 THEN 0 ELSE '+expiredQty+' END AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows,rules:await register.rules(w,u.role==='CASHIER')})}
  if(path==='/branches'&&method==='POST'){admin(u);
    await tx(async db=>{
      const current=(await db('SELECT status FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w])).rows[0];
@@ -273,7 +288,7 @@ async function scoped(req,res,path){
  if(custom)need(u.role==='OWNER'&&(await q('SELECT id FROM ez_roles WHERE workspace_id=$1 AND id=$2',[w,custom])).rowCount,'Role not available',403);
  const role=custom?'CASHIER':str(b.role);need(role==='CASHIER'||(u.role==='OWNER'&&role==='ADMIN'),'Role not permitted',403);const br=role==='CASHIER'?await branchFor(u,b.branch):null;await q('INSERT INTO ez_users(id,workspace_id,email,name,password_hash,role,branch_id,phone,role_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[randomUUID(),w,email(b.email),str(b.name),pw(pass(b.password)),role,br,b.phone?str(b.phone,32):'',custom]);return send(res,201,{ok:true})}
  if(path==='/users/status'&&method==='PATCH'){admin(u);await tx(async db=>{const r=await db("UPDATE ez_users SET active=$3 WHERE workspace_id=$1 AND id=$2 AND role<>'OWNER' AND ($4='OWNER' OR role='CASHIER')",[w,id(b.id),b.active===true,u.role]);need(r.rowCount,'User not found or protected',404);if(b.active!==true)await db('DELETE FROM ez_sessions WHERE user_id=$1',[id(b.id)])});return send(res,200,{ok:true})}
- if(path==='/stock'&&method==='POST'){admin(u);const br=await branchFor(u,b.branch),p=id(b.product),delta=b.delta,threshold=b.threshold,remarks=str(b.remarks,250);await register.locked(w,async query=>{const product=await query('SELECT details FROM ez_products WHERE workspace_id=$1 AND id=$2 AND track_stock FOR UPDATE',[w,p]);need(product.rowCount,'Tracked product not found',404);register.validateStock(delta,product.rows[0].details,-1000000);register.validateStock(threshold,product.rows[0].details,0);await query('INSERT INTO ez_stock(workspace_id,branch_id,product_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[w,br,p]);const r=await query('UPDATE ez_stock SET qty=qty+$4,low_threshold=$5 WHERE workspace_id=$1 AND branch_id=$2 AND product_id=$3 AND qty+$4>=0 RETURNING qty',[w,br,p,delta,threshold]);need(r.rowCount,'Insufficient stock',409);await query('INSERT INTO ez_movements(workspace_id,id,branch_id,product_id,user_id,delta,balance,kind,remarks) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[w,randomUUID(),br,p,u.id,delta,r.rows[0].qty,delta>=0?'REPLENISH':'ADJUST',remarks])});return send(res,200,{ok:true})}
+ if(path==='/stock'&&method==='POST'){admin(u);const br=await branchFor(u,b.branch),p=id(b.product),delta=b.delta,threshold=b.threshold,remarks=str(b.remarks,250);await register.locked(w,async query=>{const product=await query('SELECT details FROM ez_products WHERE workspace_id=$1 AND id=$2 AND track_stock FOR UPDATE',[w,p]);need(product.rowCount,'Tracked product not found',404);register.validateStock(delta,product.rows[0].details,-1000000);register.validateStock(threshold,product.rows[0].details,0);await query('INSERT INTO ez_stock(workspace_id,branch_id,product_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[w,br,p]);await register.stock(query,u,br,p,delta,delta>=0?'REPLENISH':'ADJUST',remarks);await query('UPDATE ez_stock SET low_threshold=$4 WHERE workspace_id=$1 AND branch_id=$2 AND product_id=$3',[w,br,p,threshold])});return send(res,200,{ok:true})}
  if(path==='/movements'&&method==='GET'){admin(u);const br=await branchFor(u,query.get('branch'),true);return send(res,200,(await q('SELECT m.*,p.name,b.name AS branch_name,u.name AS user_name FROM ez_movements m JOIN ez_products p ON p.workspace_id=m.workspace_id AND p.id=m.product_id JOIN ez_branches b ON b.workspace_id=m.workspace_id AND b.id=m.branch_id JOIN ez_users u ON u.workspace_id=m.workspace_id AND u.id=m.user_id WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.branch_id=$2) ORDER BY m.created_at DESC LIMIT 200',[w,br])).rows)}
  if(path==='/expenses'&&method==='POST'){admin(u);const br=await branchFor(u,b.branch);await q('INSERT INTO ez_expenses(workspace_id,id,branch_id,user_id,description,amount_cents) VALUES($1,$2,$3,$4,$5,$6)',[w,randomUUID(),br,u.id,str(b.description,250),integer(b.amount,1)]);return send(res,201,{ok:true})}
  if(path==='/sales'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);return send(res,200,(await q('SELECT s.id,s.total_cents,s.tender_cents,s.discount_cents,s.discount_reason,s.redeemed,s.payment,s.reference,s.created_at,b.name AS branch,u.name AS cashier,r.created_at AS returned_at,r.reason AS return_reason,r.restocked,actor.name AS returned_by,h.id AS open_shift FROM ez_sales s LEFT JOIN ez_returns r ON r.workspace_id=s.workspace_id AND r.sale_id=s.id LEFT JOIN ez_users actor ON actor.workspace_id=r.workspace_id AND actor.id=r.user_id LEFT JOIN ez_shifts h ON h.workspace_id=s.workspace_id AND h.cashier_id=s.cashier_id AND h.branch_id=s.branch_id AND h.ended IS NULL JOIN ez_branches b ON b.workspace_id=s.workspace_id AND b.id=s.branch_id JOIN ez_users u ON u.workspace_id=s.workspace_id AND u.id=s.cashier_id WHERE s.workspace_id=$1 AND ($2::uuid IS NULL OR s.branch_id=$2) AND ($3::uuid IS NULL OR s.cashier_id=$3) ORDER BY s.created_at DESC LIMIT 200',[w,br,u.role==='CASHIER'?u.id:null])).rows)}

@@ -200,7 +200,7 @@ function renderPos(){
  const tender=state.tender??(total/100).toFixed(2);
  const oldScroll=R('.ticket-items')?.scrollTop||0;
  content().innerHTML=`<div class="register-head"><div><h1>Point of Sale</h1><button class="shift-link" ${prefs.shifts===false?"hidden":""} data-view="shifts">${currentShift?'● Shift open':'Open shift'} →</button></div>
- <div class="op-tools"><button type="button" data-queue-status>${opIcon('cloud-upload')}<span data-queue-label>Pending cash</span></button>${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
+ <div class="op-tools">${canView('orders')?go('orders','Online orders'):''}<button type="button" data-queue-status>${opIcon('cloud-upload')}<span data-queue-label>Pending cash</span></button>${prefs.display?task('mirror','Customer display'):''}${prefs.held===false?'':opButton('recall',opIcon('folders')+' Held tickets')}
  <button data-view="account" data-action="printer-settings">Printer settings</button></div></div>
  <div id="connection-note" hidden></div>
  <div class="register-layout">
@@ -210,7 +210,7 @@ function renderPos(){
  <div id="merch" class="tiles">${tileList()}</div></section>
  <section class="card register-ticket" id="current-ticket">
  <div class="ticket-head"><h2>${esc(state.label||'Current ticket')} <small>· ${qty}</small></h2>
- <div>${prefs.held===false?'':opButton('hold','Hold',cart.size?'':'disabled')} ${opButton('clear','Clear')}</div></div>
+ <div>${prefs.held===false||state.pickup?'':opButton('hold','Hold',cart.size?'':'disabled')} ${opButton('clear','Clear')}</div></div>
  <div class="ticket-tools">${opButton('attach',opIcon('user-round-plus')+' '+(state.member?esc(state.member.name)+' · '+state.member.points+' pts':'Add customer'))}
  ${user.discount_limit?opButton('discount',state.deal?esc(state.deal.name):state.discount?state.discount+'% off':'Discount'):''}</div>
  <div class="ticket-items">${productRows||empty('Tap an item or scan its SKU to start a sale.')}</div>

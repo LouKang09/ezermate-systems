@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-PH">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Order for pickup</title>
+<link rel="stylesheet" href="/shop.css?v=1"><script src="/shop.js?v=1" defer></script>
+</head>
+<body>
+<header><div class="wrap"><div id="brand"></div><a href="#basket">Your order <span id="count">0</span></a></div></header>
+<main class="wrap" id="storefront">
+<p id="status" role="status">Opening shop…</p>
+<section id="shop" hidden>
+<p class="kicker">Order for pickup</p><h1 id="name"></h1><p id="info"></p>
+<div class="layout"><section>
+<div class="toolbar"><label>Pickup location<select id="location"></select></label><label>Find items<input type="search" id="find" placeholder="Search the menu"></label></div>
+<p id="address"></p><div id="menu"></div>
+</section>
+<form id="basket">
+<h2>Your order</h2><p id="branch"></p><div id="lines"></div>
+<div class="row due"><b>Pay at pickup</b><strong id="total"></strong></div>
+<label>Your name<input required maxlength="70" name="customer" autocomplete="name"></label>
+<label>Contact number<input required type="tel" name="phone" autocomplete="tel" minlength="7" maxlength="24"></label>
+<p>Send your contact details to this store for pickup coordination. Wait for the store to confirm availability before visiting.</p>
+<button class="primary" disabled>Request pickup</button>
+<p role="alert" id="error"></p>
+</form></div>
+</section></main>
+<footer class="wrap">Powered by <a href="/">Ezermate POS</a></footer>
+</body></html>

@@ -68,7 +68,7 @@ function bindPlan(form){
    const business=/^(ezermate )?business$/i.test(plan.value.trim());
    summary.textContent=free?'Free • Basic checkout, one branch, stock balances and dashboard. No renewal. Existing records remain available.':
      status.value==='TRIAL'?'Pro trial • Includes Pro tools. Set an expiry or leave it blank for 30 days.':
-     status.value==='PAID'?(business?'Business • All Pro tools plus monthly sales targets by branch.':'Pro • Advanced reports, purchasing, timecards, integrations and multiple branches. Select Ezermate Business for sales targets.'):
+     status.value==='PAID'?(business?'Business • Pro tools plus online pickup, cashier performance, branch targets, budgets, forecasts and dashboard customization.':'Pro • Scheduled reports, Business Health, batch tracking, purchasing, timecards, integrations and multiple branches.'):
      'Access stays blocked until you select Free, Trial or Paid and approve the application.';
  }
  form.addEventListener('change',update);update();
@@ -82,7 +82,7 @@ function lockedPanel(plan,copy){
 function planPanel(){
  const expires=user.expires_at&&new Intl.DateTimeFormat('en-PH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Manila'}).format(new Date(user.expires_at));
  const trial=user.status==='TRIAL';
- const summary={Free:'One branch, checkout, stock balances and sales dashboard.',Pro:'Multi-branch sales, detailed reports, purchasing, transfers, timecards and integrations.',Business:'All Pro tools plus monthly branch targets, daily sales goals and progress tracking.'};
+ const summary={Free:'One branch, checkout, stock balances and sales dashboard.',Pro:'Business Health, batch expiry, scheduled reports, multiple branches, purchasing, transfers and timecards.',Business:'Pro tools plus online pickup orders, custom dashboards, monthly branch targets, budgets, forecasts and cashier comparisons.'};
  return `<section class="card plan-block account-plan">
  <div class="section-line"><h2><i data-ez-icon="layers"></i> Your plan</h2>
  <span class="pill">${esc(user.tier)}${trial?' trial':''}</span></div>
@@ -195,6 +195,17 @@ function guideLessons(){
    add('assistant-ask','account','#ezer-launch','Ask Ezer AI',user.role==='CASHIER'?'Ask “My sales yesterday” for your own net sales and order count at this branch. Questions use local records and never consume AI credits.':'Ask about sales or stock in your selected branch. Ask “Which branch has the lowest stock of Milk?” to compare locations. Questions use local records and never consume AI credits.');
    if(user.role==='OWNER'&&user.assistant.mode==='commands')add('assistant-create','account','#ezer-launch','Create items with a command','Only owners can choose Command. Give the category, item, price and cost or tracked ingredients. Each draft request uses one command credit. Check the preview and confirm within 10 minutes to save.');
  }
+ add('lots-v1','lots','[data-growth=add]','Track expiration dates','Choose Add batch. Label units already on hand or receive a new delivery. Sales use the earliest expiry first. Discard expired units after checking the physical stock.');
+ add('mail-v1','delivery','#gr-report','Schedule sales reports','Choose a period and delivery hour in Philippine time. Only the reviewed owner email receives reports. Select Off and save to stop delivery.');
+ add('health-v1','health','.gr-notes h2','Review Business Health','Check stock risks, upcoming expiry dates and changes in weekly sales. Follow each recommendation to the relevant page. These checks run locally, without AI charges.');
+ if(user.tier==='Business'&&isAdmin()){
+   add('performance-v1','health','#gr-staff h2','Check cashier differences','Compare this month’s sales, refunds and discounts. Flagged shifts have a difference between counted and expected cash. Open Shifts to investigate.');
+   add('budget-v1','health','#gr-finance h2','Plan monthly expenses','Select one branch to review its budget. The owner can set the limit. Estimates project this month’s complete days through month end.');
+   if(user.role==='OWNER')add('widgets-v1','dashboard','[data-growth=widgets]','Arrange your dashboard','Choose Customize dashboard to show, hide or reorder sections for this business. Restore defaults and save to undo changes.');
+ }
+ add('store-v1','store','#gr-store','Publish a pickup menu','Choose a permanent link name, products and pickup branches. Check Publish and save only when ready to share your public menu. Clear Publish to take it offline.');
+ add('orders-v1','orders','.gr-orders','Manage pickup requests','Refresh to check new orders. Verify availability before accepting. Mark ready, then have the cashier load the order at pickup and collect payment. Only checkout deducts stock.');
+ if(['local','commands'].includes(user.assistant?.mode)&&isAdmin())add('ask-health-v1','health','.gr-notes','Ask about store performance','Open Ezer AI and ask “Business health” or “Expiring stock”. These use your current branch selection and never use command credits.');
  add('help','help','[data-tour]','You’re ready','Return to Help to replay this walkthrough, read setup instructions or contact support. New lessons appear here automatically on your next sign-in. Finish to start using your workspace.');
  return all;
 }
@@ -326,7 +337,7 @@ function paintQueue(){
  note.textContent=(navigator.onLine?'':'Offline · Keep this register open. ')+(n?money(rows.reduce((s,r)=>s+r.sale.expected,0))+' pending on this browser. '+(rows.some(r=>r.error)?'Review conflicts before closing.':'Sync before closing your shift.'):'Only simple cash tickets can be saved locally.');
 }
 function queueable(s){
- return s.payment==='CASH'&&!s.member&&!s.held&&!s.deal&&!s.discount&&!s.redeem&&!user.preferences.kitchen;
+ return s.payment==='CASH'&&!s.pickup&&!s.member&&!s.held&&!s.deal&&!s.discount&&!s.redeem&&!user.preferences.kitchen;
 }
 async function submitSale(sale){
  if(navigator.onLine){

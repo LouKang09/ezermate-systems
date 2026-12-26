@@ -6,6 +6,10 @@ const branchLabel=key=>cat.branches.find(b=>b.id===key)?.name||'—';
 function canView(key){
  if(!user)return false;
  const p=user.preferences,g=user.grants;
+ if(key==='lots'||key==='health')return isAdmin()&&user.tier!=='Free';
+ if(key==='delivery')return user.role==='OWNER'&&user.tier!=='Free';
+ if(key==='store')return user.role==='OWNER'&&user.tier==='Business';
+ if(key==='orders')return user.tier==='Business'&&(isAdmin()||user.pos===true);
  if(key==='clock')return !!p.clock;
  if(key==='kitchen')return p.kitchen&&(isAdmin()||user.pos||g?.kitchen);
  if(key==='settings'||key==='apps')return user.role==='OWNER';

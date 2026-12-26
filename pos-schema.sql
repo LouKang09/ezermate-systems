@@ -285,3 +285,45 @@ CREATE TABLE IF NOT EXISTS ez_assistant_calls (
  FOREIGN KEY(workspace_id,user_id) REFERENCES ez_users(workspace_id,id)
 );
 CREATE INDEX IF NOT EXISTS ez_assistant_usage ON ez_assistant_calls(workspace_id,created_at);
+
+-- Commercial tools are opt-in. Each lot is a labelled subset of a branch balance.
+CREATE TABLE IF NOT EXISTS ez_recovery(
+ user_id uuid PRIMARY KEY REFERENCES ez_users(id) ON DELETE CASCADE,
+ digest text UNIQUE NOT NULL, issued timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ez_lots(
+ workspace_id uuid NOT NULL,branch_id uuid NOT NULL,product_id uuid NOT NULL,
+ code text NOT NULL,expires date NOT NULL,qty numeric(24,3) NOT NULL CHECK(qty>=0),
+ PRIMARY KEY(workspace_id,branch_id,product_id,expires,code),
+ FOREIGN KEY(workspace_id,branch_id,product_id) REFERENCES ez_stock(workspace_id,branch_id,product_id)
+);
+CREATE TABLE IF NOT EXISTS ez_lot_log(
+ workspace_id uuid NOT NULL, branch_id uuid NOT NULL,product_id uuid NOT NULL,
+ code text NOT NULL,expires date NOT NULL,delta numeric(24,3) NOT NULL,
+ actor uuid NOT NULL,kind text NOT NULL,ref text NOT NULL,created_at timestamptz DEFAULT now(),
+ FOREIGN KEY(workspace_id,actor) REFERENCES ez_users(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_lot_history ON ez_lot_log(workspace_id,ref,product_id);
+CREATE TABLE IF NOT EXISTS ez_budgets(
+ workspace_id uuid NOT NULL, branch_id uuid NOT NULL, month text NOT NULL, amount bigint NOT NULL,
+ PRIMARY KEY(workspace_id,branch_id,month), FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id)
+);
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS dashboard_widgets text[];
+ALTER TABLE ez_workspaces ADD COLUMN IF NOT EXISTS report_schedule jsonb;
+CREATE TABLE IF NOT EXISTS ez_mail_runs(
+ workspace_id uuid REFERENCES ez_workspaces(id), slot text NOT NULL, attempted timestamptz NOT NULL DEFAULT now(),
+ state text NOT NULL, PRIMARY KEY(workspace_id,slot)
+);
+CREATE TABLE IF NOT EXISTS ez_shops(
+ workspace_id uuid PRIMARY KEY REFERENCES ez_workspaces(id),slug text UNIQUE NOT NULL,enabled boolean NOT NULL,
+ intro text NOT NULL,products uuid[] NOT NULL,locations uuid[] NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ez_pickups(
+ workspace_id uuid NOT NULL,branch_id uuid NOT NULL,id uuid NOT NULL,request uuid NOT NULL,
+ customer text NOT NULL,phone text NOT NULL,items jsonb NOT NULL,total bigint NOT NULL,
+ status text NOT NULL DEFAULT 'New',sale_id uuid,created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request),
+ FOREIGN KEY(workspace_id,branch_id) REFERENCES ez_branches(workspace_id,id),
+ FOREIGN KEY(workspace_id,sale_id) REFERENCES ez_sales(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS ez_pickup_status ON ez_pickups(workspace_id,branch_id,status,created_at);

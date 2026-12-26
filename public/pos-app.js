@@ -70,6 +70,7 @@ function login(register=false){
     <input id="${keyId}" type="password" name="${platform?'key':'password'}" ${platform?'minlength="8" placeholder="Enter your administrator key" autocomplete="current-password"':register?'placeholder="At least 12 characters" minlength="12" maxlength="128" autocomplete="new-password"':'placeholder="Enter your password" maxlength="128" autocomplete="current-password"'} required autocapitalize="none" spellcheck="false">
     <button type="button" class="password-toggle" data-password-toggle aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-slash" d="m3 3 18 18" hidden/></svg><span>Show</span></button>
    </div></div>
+   ${!register&&!platform?'<button type="button" class="gr-forgot" data-action="recover">Forgot password?</button>':''}
    <button class="primary" data-ez-decorated="true">${register?'Submit trial request':'Sign in'}<i data-ez-icon="arrow-right"></i></button></form>
    ${platform?'':`<div class="entry-switch">${register?'Already registered?':'New to Ezermate?'} <button type="button" data-ez-decorated="true" data-action="${register?'show-login':'show-register'}">${register?'Sign in':'Request a 30-day trial'}</button></div>`}
  </section>
@@ -77,8 +78,8 @@ function login(register=false){
  <footer class="entry-foot"><span>© ${new Date().getFullYear()} Ezermate Systems</span><a href="/#contact">Contact support <i data-ez-icon="arrow-up-right"></i></a></footer>
  </div>`;
 }
-const nav=[['dashboard','▦','Dashboard'],['pos','▤','Point of Sale'],['transactions','▧','Transactions'],['shifts','↔','Shifts'],['members','◯','Customers'],['inventory','▣','Inventory'],['catalog','▥','Items'],['reports','▥','Reports'],['goals','◉','Sales targets'],['expenses','₱','Expenses'],['branches','⌂','Branches'],['users','♙','Employees'],['clock','◷','Time clock'],['kitchen','◇','Kitchen'],['apps','◈','Integrations'],['settings','⚙','Settings'],['account','⚙','Account'],['help','?','Help']];
-function groupedNav(items,current,adminMode=false){const groups=adminMode?[['Overview',['dashboard']],['Management',['inquiries','accounts','applications','payments']],['System',['assistant','support','logs']]]:[['Overview',['dashboard','pos']],['Operations',['transactions','shifts','members','inventory','catalog','expenses','clock','kitchen']],['Insights',['reports','goals']],['Management',['branches','users','apps','settings','account','help']]];return groups.map(([title,keys])=>{const rows=items.filter(n=>keys.includes(n[0]));return rows.length?'<div class="nav-group"><span class="nav-group-label">'+title+'</span>'+rows.map(([v,i,n])=>'<button title="'+esc(n)+'" '+(adminMode?'data-admin-view':'data-view')+'="'+v+'" class="'+(current===v?'active':'')+'"><span class="nav-icon">'+i+'</span><span class="nav-text">'+esc(n)+'</span></button>').join('')+'</div>':''}).join('')}
+const nav=[['dashboard','▦','Dashboard'],['pos','▤','Point of Sale'],['orders','◇','Online orders'],['transactions','▧','Transactions'],['shifts','↔','Shifts'],['members','◯','Customers'],['inventory','▣','Inventory'],['catalog','▥','Items'],['lots','◇','Batches'],['health','◇','Business Health'],['delivery','◇','Scheduled reports'],['store','◇','Online store'],['reports','▥','Reports'],['goals','◉','Sales targets'],['expenses','₱','Expenses'],['branches','⌂','Branches'],['users','♙','Employees'],['clock','◷','Time clock'],['kitchen','◇','Kitchen'],['apps','◈','Integrations'],['settings','⚙','Settings'],['account','⚙','Account'],['help','?','Help']];
+function groupedNav(items,current,adminMode=false){const groups=adminMode?[['Overview',['dashboard']],['Management',['inquiries','accounts','applications','payments']],['System',['assistant','support','logs']]]:[['Overview',['dashboard','pos']],['Operations',['orders','transactions','shifts','members','inventory','lots','catalog','expenses','clock','kitchen']],['Insights',['health','reports','goals','delivery']],['Management',['branches','users','store','apps','settings','account','help']]];return groups.map(([title,keys])=>{const rows=items.filter(n=>keys.includes(n[0]));return rows.length?'<div class="nav-group"><span class="nav-group-label">'+title+'</span>'+rows.map(([v,i,n])=>'<button title="'+esc(n)+'" '+(adminMode?'data-admin-view':'data-view')+'="'+v+'" class="'+(current===v?'active':'')+'"><span class="nav-icon">'+i+'</span><span class="nav-text">'+esc(n)+'</span></button>').join('')+'</div>':''}).join('')}
 
 function accessNotice(title,body,received=false){
  EzAppearance.apply(EzAppearance.defaults);
@@ -171,6 +172,7 @@ async function reports(ticket){
  const [r,states]=await Promise.all([api('/reports'+query({branch,from,to})),view==='dashboard'?api('/setup').catch(()=>null):null]);
  if(ticket!==version)return;
  dashboard(r,states);
+ if(user.tier==='Business')await customizeDashboard(ticket).catch(()=>toast('Could not load your dashboard layout. Refresh to retry.'));
 }
 async function inventory(ticket){if(!branch)return stockOverview(ticket);const movements=await api('/movements'+query({branch}));if(ticket!==version)return;const tracked=cat.products.filter(p=>p.track_stock);content().innerHTML=page('Inventory','Stock balances, thresholds and replenishment','<div class="op-tools">'+(cat.branches.length>1?opButton('transfer','Transfer stock','class="primary"'+(tracked.some(x=>x.active&&Number(x.stock)>0)?'':' disabled title="Add stock at this branch first"')):'')+'<button data-action="refresh">↻ Refresh</button></div>')+'<div class="stats"><div class="card stat"><small>Tracked products</small><b>'+tracked.length+'</b></div><div class="card stat"><small>Low stock</small><b>'+tracked.filter(p=>p.active&&Number(p.stock)<=Number(p.low_threshold)).length+'</b></div></div><section class="card"><h2>Replenish / adjust stock</h2><form data-form="stock"><div class="grid"><label>Product<select name="product" required>'+opt(tracked.map(x=>({...x,name:x.name+' · '+(x.details.unit||'each')})),'','Select item')+'</select></label><label>Quantity change<input type="number" name="delta" step=".001" required placeholder="+10 or -2"></label><label>Low stock threshold<input type="number" name="threshold" min="0" step=".001" value="0" required></label><label>Delivered by / remarks<input name="remarks" required maxlength="250"></label></div><div class="form-actions"><button class="primary" '+(!tracked.length?'disabled':'')+'>Save movement</button></div></form></section><section class="card"><h2>Current stock</h2>'+ (tracked.length?table(['Product','SKU','On hand','Threshold','Status'],tracked.map(p=>[esc(p.name),esc(p.sku),Number(p.stock)+' '+(p.details.unit||'each'),Number(p.low_threshold),'<span class="pill '+(Number(p.stock)<=Number(p.low_threshold)?'bad':'')+'">'+(Number(p.stock)<=Number(p.low_threshold)?'Low stock':'Available')+'</span>'])):empty('No tracked products'))+'</section><section class="card"><h2>Inventory audit</h2>'+ (movements.length?table(['Date','Product','Movement','Change','Balance','User','Remarks'],movements.map(m=>[esc(localDate(m.created_at)),esc(m.name),esc(m.kind),Number(m.delta),Number(m.balance),esc(m.user_name),esc(m.remarks)])):empty('No movements'))+'</section>'}
 function branchesView(){content().innerHTML=page('Branches','Create and manage your business locations')+'<section class="card"><h2>Add branch</h2><form data-form="branch"><div class="grid"><label>Branch name<input name="name" required maxlength="120"></label><label>Address<input name="address" maxlength="250"></label></div><div class="form-actions"><button class="primary">Create branch</button></div></form></section><section class="card"><h2>Your branches</h2>'+ (cat.branches.length?table(['Branch','Address'],cat.branches.map(b=>[esc(b.name),esc(b.address)])):empty('No branches yet'))+'</section>'}
@@ -208,7 +210,7 @@ function account(){
  if(hardware)EzHardware.mount(hardware,user);
  const f=R('#appearance-form');if(f)EzAppearance.preview(f,user.business);
 }
-async function render(){const ticket=++version;try{if(!content())return;if(!content().hasChildNodes()&&['dashboard','reports','inventory','users','transactions'].includes(view))content().innerHTML=loadingMarkup();if(!canView(view))view='account';if(view==='goals')await goalView(ticket);
+async function render(){const ticket=++version;try{if(!content())return;if(!content().hasChildNodes()&&['dashboard','reports','inventory','users','transactions'].includes(view))content().innerHTML=loadingMarkup();if(!canView(view))view='account';if(growthViews.includes(view))await growthView(ticket);else if(view==='goals')await goalView(ticket);
  else if(view==='reports'&&user.tier==='Free')content().innerHTML=page('Reports','Detailed sales analysis')+lockedPanel('Pro','Break down sales by item, category, employee and payment. Your dashboard summary stays available.');
  else if(['clock','kitchen','settings','apps','help'].includes(view))await operationsView(ticket);else if(view==='dashboard')await reports(ticket);else if(view==='reports')await showInsights(ticket);else if(view==='pos')renderPos();else if(view==='catalog')await itemLibrary(ticket);else if(view==='inventory')await warehouseView(ticket);else if(view==='branches'){
    branchesView();
@@ -444,7 +446,7 @@ else if(kind==='branch'){await api('/branches','POST',b);await reload();toast('B
 else if(kind==='user'){await api('/users','POST',b);await render();toast('User created')}
 else if(kind==='stock'){await api('/stock','POST',{branch,product:b.product,delta:Number(b.delta),threshold:Number(b.threshold),remarks:b.remarks});await reload();toast('Stock saved')}
 else if(kind==='expense'){await api('/expenses','POST',{branch:b.branch,description:b.description,amount:cents(b.amount)});f.reset();toast('Expense saved')}
-else if(kind==='checkout'){requestId??=crypto.randomUUID();const result=await submitSale({branch,request:requestId,payment:b.payment,reference:b.reference,tender:cents(b.tender),items:rowsOfCart(),held:ticketState.held,
+else if(kind==='checkout'){requestId??=crypto.randomUUID();const result=await submitSale({branch,request:requestId,payment:b.payment,reference:b.reference,tender:cents(b.tender),items:rowsOfCart(),pickup:ticketState.pickup,held:ticketState.held,
  member:ticketState.member?.id,dining:b.dining,dealValue:ticketState.deal?.settings.value,deal:ticketState.deal?.id,revision:ticketState.deal?.revision,discount:ticketState.discount,reason:ticketState.reason,redeem:totals().redeemed,expected:totals().total});if(!result)return;resetTicket();
  // The order is committed. A printer or refresh problem must never resubmit it.
  renderPos();
@@ -504,6 +506,7 @@ if(t.dataset.inquiry){await openInquiry(t.dataset.inquiry);return}
 if(t.dataset.manage){await manage(t.dataset.manage);return}
 switch(t.dataset.action){
 case'publish-offer':offerDialog();break;
+case'recover':recovery();break;
 case'show-register':history.replaceState(null,'',location.pathname+'#register');login(true);break;
 case'show-login':history.replaceState(null,'',location.pathname);login();break;
 case'logout':await api('/logout','POST',{});version++;staffRoles=[];libraryState={...newList(),tab:'list'};stockTab='overview';clearTimeout(toastTimer);document.getElementById('toast').hidden=true;EzHardware.clear();closeMirror();opsTab='';user=null;clearRetail();cat={branches:[],categories:[],products:[]};editId=null;from=to=day();login();break;
@@ -532,4 +535,10 @@ document.addEventListener('change',async e=>{try{if(e.target.id==='appearance-lo
 }
 if(e.target.id==='admin-filter'){adminFilter=e.target.value;adminPage=1;renderAccounts()}if(e.target.id==='branch-select'){branch=e.target.value;await reload()}}catch(err){toast(err.message)}});
 document.addEventListener('input',e=>{if(e.target.closest('#appearance-form'))EzAppearance.preview(e.target.closest('form'),user.business);if(e.target.id==='account-search'){search=e.target.value;adminPage=1;renderAccounts()}});
-(async()=>{try{if(platform)await platformLoad();else await start()}catch(e){login(!platform&&location.hash==='#register');if(e.status!==401)toast(e.message)}})();
+(async()=>{try{
+ if(!platform&&location.hash.startsWith('#reset=')){
+   const secret=location.hash.slice(7);
+   history.replaceState(null,'',location.pathname);
+   return recovery(secret);
+ }
+ if(platform)await platformLoad();else await start()}catch(e){login(!platform&&location.hash==='#register');if(e.status!==401)toast(e.message)}})();

@@ -10,7 +10,8 @@ const normalize=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const fields=(b,names)=>Object.keys(b).every(k=>names.includes(k));
 const salesQuestion=/^(?:(?:what(?:'s| was| were| are| is)?|show|give|tell|how much(?: (?:was|were|is|are))?|magkano|how many)(?: me)? )?(?:(?:my|the|our|ang|aking|net|total|yesterday'?s?|today'?s?) )*(?:sales?|orders?|benta|kita)(?: (?:ko|today|yesterday|kahapon|ngayon|for|this week|this month|last 7 days|so far))*[.?!]*$/i;
 
-export function assistant({q,tx,need,str,id,integer,active,tierOf,register,branchFor}){
+import {expiredQty} from './lots.mjs';
+export function assistant({localAnswer,q,tx,need,str,id,integer,active,tierOf,register,branchFor}){
  async function config(db=q,lock=false){
    return (await db('SELECT mode,revision,changed_at FROM ez_assistant WHERE singleton'+(lock?' FOR SHARE':''))).rows[0];
  }
@@ -78,13 +79,13 @@ export function assistant({q,tx,need,str,id,integer,active,tierOf,register,branc
       WHERE b.workspace_id=$1 AND b.active AND ($2::uuid IS NULL OR b.id=$2) AND ($3::uuid IS NULL OR p.id=$3)`;
    const args=[u.workspace_id,compare?null:br,product?.id||null];
    if(compare&&!product){
-     const rows=(await q(`SELECT b.name,count(*) FILTER(WHERE coalesce(s.qty,0)<=coalesce(s.low_threshold,0)) n`+
+     const rows=(await q(`SELECT b.name,count(*) FILTER(WHERE coalesce(s.qty,0)-${expiredQty}<=coalesce(s.low_threshold,0)) n`+
        base+' GROUP BY b.name ORDER BY n DESC,b.name LIMIT 12',args)).rows;
      return rows.length?'Branches ranked by items at or below their stock threshold (highest count first). Ask for one item to compare quantities.\n'+
        rows.map(r=>r.name+' · '+r.n+' low or empty').join('\n'):'No active branches.';
    }
-   const rows=(await q(`SELECT b.name branch,p.name item,coalesce(s.qty,0) qty,coalesce(p.details->>'unit','each') unit`+
-     base+(low&&!product?' AND coalesce(s.qty,0)<=coalesce(s.low_threshold,0)':'')+
+   const rows=(await q(`SELECT b.name branch,p.name item,coalesce(s.qty,0)-${expiredQty} qty,coalesce(p.details->>'unit','each') unit`+
+     base+(low&&!product?` AND coalesce(s.qty,0)-${expiredQty}<=coalesce(s.low_threshold,0)`:'')+
      ' ORDER BY '+(product?'qty,branch':'item,branch')+' LIMIT 13',args)).rows;
    if(!rows.length)return low&&!product?'No items at or below threshold in this selection.':'No stock records for this selection.';
    return (product?product.name+' · lowest first':low?'Low or empty':'Stock on hand')+'\n'+
@@ -98,6 +99,8 @@ export function assistant({q,tx,need,str,id,integer,active,tierOf,register,branc
    if(mutation.test(s))return 'Questions are read-only. Only owners can use the separate command tool when enabled.';
    if(salesQuestion.test(s)||/^how (?:much|many) did i sell (?:today|yesterday|this month|this week)[?.!]*$/.test(s))return sales(u,br,s);
    if(u.role==='CASHIER')return 'I can only show your own sales at your assigned branch. Try “My sales yesterday”.';
+   const insight=await localAnswer(u,br,s);
+   if(insight)return insight;
    if(/\b(stocks?|inventory|on hand|remaining|left|natira|natitirang|low|lowest)\b/.test(s))return stock(u,br,s);
    return 'Try “Sales today”, “Sales this month”, “Low stock” or “Which branch has the lowest stock of Milk?”';
  }

@@ -41,6 +41,7 @@ with sync_playwright() as p:
     api('returns',dict(sale=receipt['id'],reason='test',restock=True,confirmed=True))
     assert [float(x['qty']) for x in api('growth/lots')]==[4,2,3]
     api('growth/lots',lot('Expired',1,-2,'discard',reason='Expired'))
+    assert api('growth/health')['products']['loss']==4000
     api('branches',dict(name='East'))
     east=next(x['id'] for x in api('catalog')['branches'] if x['name']=='East')
     api('transfer',dict(request=uid(),source=br,destination=east,product=item,qty=1,note='Test'))
@@ -143,7 +144,9 @@ with sync_playwright() as p:
         shot(name)
         if name=='store':
             find('#gr-store textarea').fill('Collect from the counter')
-            find('#gr-store .primary').click()
+            with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/growth/shop')) as saved:
+                find('#gr-store .primary').click()
+            assert saved.value.ok
             expect(find('#toast')).to_have_text('Saved')
             assert api(public,ctx=visitor)['intro']=='Collect from the counter'
         elif name=='lots':
@@ -158,7 +161,9 @@ with sync_playwright() as p:
             find('text=June batch').first.wait_for()
         elif name=='delivery':
             find('#gr-report [name=frequency]').select_option('off')
-            find('#gr-report .primary').click()
+            with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/growth/mail')) as saved:
+                find('#gr-report .primary').click()
+            assert saved.value.ok
             expect(find('#toast')).to_have_text('Saved')
             assert api('growth/mail')['schedule'] is None
         elif name=='health':

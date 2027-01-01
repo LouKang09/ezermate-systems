@@ -48,7 +48,7 @@ with sync_playwright() as p:
         raise AssertionError(s)
     def guide():
         find('#walkthrough').wait_for()
-        for i in range(30):
+        for i in range(50):
             wait('!document.querySelector("[data-next]").disabled')
             page.wait_for_timeout(85)
             title=find('#lesson-title').inner_text()

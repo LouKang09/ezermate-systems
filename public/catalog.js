@@ -60,12 +60,12 @@ function recipeRow(components,o={}){
  const stock=productBy(o.product)?.details.unit||'each',u=measureUnit(stock);
  return `<div class="part-row" data-stock="${stock}">
  <label>Ingredient<select name="component" required>${opt(components,o.product,'Choose tracked item')}</select></label>
- ${box('partQty','Per item',o.qty?measured(o.qty*measureFactor(stock,u)):'','number','required placeholder="Qty"')}
+ ${box('partQty','Batch qty',o.qty?measured(o.qty*measureFactor(stock,u)):'','number','required placeholder="Qty"')}
  <label>Unit<select name="portion">${optionList(portionOptions(stock),u)}</select></label>
  <button type="button" data-remove aria-label="Remove ingredient">×</button>
  <div class="part-sub"><span></span><strong></strong></div></div>`;
 }
-function readPortion(row){
+function readPortion(row,batch){
  const p=productBy(R('[name=component]',row).value),unit=R('[name=portion]',row),field=R('[name=partQty]',row);
  const stock=p?.details.unit||'each';
  if(row.dataset.stock!==stock){
@@ -73,10 +73,12 @@ function readPortion(row){
  }
  const factor=measureFactor(stock,unit.value);
  field.step=field.min=stock==='each'?'1':String(.001*factor);
- field.max=String(9999*factor);
- const qty=measured(Number(field.value)/factor),rate=ingredientRate(p),pack=p?.details.pack;
- R('.part-sub span',row).textContent=p?(pack?money(pack.price)+' / '+measured(pack.size*measureFactor(stock,pack.measure||stock))+' '+(stock==='each'?'pcs':pack.measure||stock):money(rate)+' / '+stock)+(rate?'':' · Check zero cost'):'';
- R('.part-sub strong',row).textContent=p?money(qty*rate):'';
+ field.max=String(9999*factor*batch);
+ const raw=Number(field.value)/factor/batch,qty=Number(raw.toFixed(stock==='each'?0:3));
+ field.setCustomValidity(p&&Math.abs(raw-qty)>1e-9?'Adjust the batch so each serving uses whole pieces or up to three decimals in '+stock+'.':'');
+ const rate=ingredientRate(p),pack=p?.details.pack;
+ R('.part-sub span',row).textContent=p?(pack?money(pack.price)+' / '+measured(pack.size*measureFactor(stock,pack.measure||stock))+' '+(stock==='each'?(pack.size===1?'pc':'pcs'):pack.measure||stock):money(rate)+' / '+stock)+(rate?'':' · Check zero cost'):'';
+ R('.part-sub strong',row).textContent=p?(batch>1?measured(qty*factor)+' '+(unit.value==='each'?(qty===1?'pc':'pcs'):unit.value)+' · ':'')+money(qty*rate):'';
  return {product:p?.id,qty};
 }
 
@@ -94,11 +96,33 @@ const actionBtn=(key,label,attrs='')=>`<button type="button" data-library="${key
 const pager=(s,count,attr)=>`<div class="studio-pager"><span>${count?1+s.page*s.size:0}–${Math.min(count,(s.page+1)*s.size)} of ${count}</span>
  <select aria-label="Rows per page" id="${attr}-size">${optionList({10:'10 rows',25:'25 rows',50:'50 rows'},s.size)}</select>
  <button data-${attr}-page="-1" ${s.page?'':'disabled'}>Previous</button><button data-${attr}-page="1" ${(s.page+1)*s.size>=count?'disabled':''}>Next</button></div>`;
+async function chooseTemplate(){
+ try{
+   const templates=await api('/products/templates');
+   if(view!=='catalog')return;
+   const dlg=retailDialog('Business templates',`<label>Business type<select name="template">${optionList(Object.fromEntries(Object.entries(templates).map(([k,s])=>[k,s.title])))}</select></label>
+    <div class="recipe-totals" id="starter-preview"></div>
+    ${tick('draft','Include the example item and its ingredients')}
+    <small class="muted">The example starts off sale. Ingredients start with zero cost and stock. Set your own costs, quantities and selling price before making it available. Existing names are protected.</small>`,async b=>{
+     const out=await api('/products/templates','POST',{template:b.template,draft:!!b.draft});
+     libraryState={...newList(),tab:out.id?'list':'categories'};
+     await reload();if(out.id&&view==='catalog')editItem(out.id);
+     toast(out.added+' categories added'+(out.id?' · Example saved off sale':''));
+   },'Apply template');
+   const select=R('select',dlg);
+   select.onchange=()=>{
+     const template=templates[select.value];
+     R('#starter-preview',dlg).innerHTML=`<strong>Categories</strong><div>${esc(template.groups.join(' · '))}</div>
+       <small>Matching categories are reused.</small><strong>Optional example · ${esc(template.item)}</strong>
+       <div>${esc(template.parts.map(([n,u,q])=>n+' · '+measured(q*measureFactor(u,measureUnit(u)))+' '+measureUnit(u)).join(' / ')||'Tracked retail item')}</div>`;
+   };select.onchange();
+ }catch(err){toast(err.message)}
+}
 function catalogView(){
  const s=libraryState,tab=s.tab,list=tab==='list',category=tab==='categories';
  const noun=list?'item':category?'category':tab;
  const help={list:'Manage prices, availability and how items appear at the counter.',categories:'Organize the register and compare sales by category.',modifier:'Build reusable choices like sweetness or extra toppings. Assign them when editing an item.',discount:'Set up ticket offers. Each cashier’s discount limit still applies.'};
- const actions=`<div class="op-tools">${list?actionBtn('import','Import CSV')+actionBtn('export','Export CSV')+actionBtn('ingredient','+ Add ingredient'):''}${actionBtn('new','+ Add '+noun,'class="primary"')}</div>`;
+ const actions=`<div class="op-tools">${category?actionBtn('template','Business templates'):''}${list?actionBtn('import','Import CSV')+actionBtn('export','Export CSV')+actionBtn('ingredient','+ Add ingredient'):''}${actionBtn('new','+ Add '+noun,'class="primary"')}</div>`;
  content().innerHTML=page('Items',help[tab],actions)+fileTabs(catalogTabs,tab,'item-tab')+'<div id="item-space" class="studio"></div>';
  const body=R('#item-space');
  if(!list){
@@ -144,7 +168,7 @@ function showItems(){
   `<input type="checkbox" aria-label="Select ${esc(p.name)}" data-mark="${p.id}" ${s.selected.has(p.id)?'checked':''}>`,
   `<div class="item-label">${thumb(p.details,p.color)}<b>${esc(p.name)}<small>${esc(p.details.ingredient?'Ingredient · stock only':p.variant_group)}</small></b></div>`,esc(p.sku),esc(categoryName(p)),p.details.ingredient?'—':p.details.variable?'At sale':money(p.price_cents),money(itemCost(p)),
   `<b class="${parseFloat(itemMargin(p))<0?'loss':''}">${itemMargin(p)}</b>`,p.track_stock?p.onHand+' '+(p.details.unit||'each'):'—',`<span class="pill ${p.low||!p.active?'bad':''}">${statusOf(p)}</span>`,
-  actionBtn('edit','Edit','data-id="'+p.id+'"')]))+pager(s,rows.length,'items'):empty(cat.products.length?'No matches. Change your filters.':'Your catalog is ready. Start by adding an item.');
+  '<div class="op-tools">'+actionBtn('edit','Edit','data-id="'+p.id+'"')+(p.details.ingredient?'':actionBtn('duplicate','Duplicate','data-id="'+p.id+'"'))+'</div>']))+pager(s,rows.length,'items'):empty(cat.products.length?'No matches. Change your filters.':'Your catalog is ready. Start by adding an item.');
  const update=()=>{
    if(R('#check-page'))R('#check-page').checked=items.every(p=>s.selected.has(p.id));
    R('#bulk-items').innerHTML=s.selected.size?`<div class="op-tools"><b>${s.selected.size} selected</b>${actionBtn('bulk','Change category or availability')}${actionBtn('unmark','Clear')}</div>`:'';
@@ -157,19 +181,41 @@ function showItems(){
    if(el.dataset.mark){s.selected[el.checked?'add':'delete'](el.dataset.mark);update()}
  };
 }
+function stockOption(o){
+ const items=cat.products.filter(x=>x.active&&x.track_stock).map(p=>({id:p.id,name:p.name+' · '+p.sku}));
+ return `<details class="use-option" ${o.use?'open':''}><summary>Ingredient use${o.use?' · linked':' (optional)'}</summary>
+ <div class="editor-grid"><label>Consume<select name="use">${opt(items,o.use?.product,'No stock change')}</select></label>
+ <label>Replace entire base portion<select name="replace">${opt(items,o.use?.replace,'Add to recipe')}</select></label>
+ ${box('useQty','Quantity per item',o.use?measured(o.use.qty*measureFactor(productBy(o.use.product).details.unit,measureUnit(productBy(o.use.product).details.unit))):'','number','placeholder="Quantity"')}
+ <label>Unit<select name="useUnit"></select></label></div>
+ <small class="muted" data-use-help></small></details>`;
+}
+function refreshUse(row){
+ const pick=n=>R('[name='+n+']',row);
+ const item=productBy(pick('use').value),stock=item?.details.unit||'each',unit=pick('useUnit'),field=pick('useQty');
+ if(unit.dataset.stock!==stock){
+   unit.innerHTML=optionList(portionOptions(stock),measureUnit(stock));unit.dataset.stock=stock;
+ }
+ const factor=measureFactor(stock,unit.value);
+ field.required=!!item;field.disabled=unit.disabled=pick('replace').disabled=!item;
+ field.min=field.step=stock==='each'?'1':String(.001*factor);field.max=String(9999*factor);
+ const qty=measured(Number(field.value)/factor);
+ R('[data-use-help]',row).textContent=item?'Ingredient cost · '+money(ingredientRate(item)*qty)+' per item. Only enter additional costs above.':'Choose a tracked item to deduct stock with this option.';
+ return item?{product:item.id,qty,replace:pick('replace').value||null}:undefined;
+}
 function editRule(id){
  const tab=libraryState.tab,category=tab==='categories',modifier=tab==='modifier',r=(category?cat.categories:cat.rules).find(x=>x.id===id),d=r?.settings||{};
- const option=o=>`<div class="choice-row">${box('choice','Option',o.name,'text','required maxlength="60"')}${cashBox('price','Add ₱',(o.price||0)/100,'required')}${cashBox('cost','Cost ₱',(o.cost||0)/100,'required')}<div class="move-choice"><button type="button" aria-label="Move up" data-up>↑</button><button type="button" aria-label="Move down" data-down>↓</button><button type="button" aria-label="Remove option" data-remove>×</button></div></div>`;
+ const option=o=>`<div class="choice-row">${box('choice','Option',o.name,'text','required maxlength="60"')}${cashBox('price','Add ₱',(o.price||0)/100,'required')}${cashBox('cost','Other cost ₱',(o.cost||0)/100,'required')}<div class="move-choice"><button type="button" aria-label="Move up" data-up>↑</button><button type="button" aria-label="Move down" data-down>↓</button><button type="button" aria-label="Remove option" data-remove>×</button></div>${stockOption(o)}</div>`;
  const body=box('name','Name',r?.name,'text','required maxlength="80"')+(category?box('color','Category color',r?.color||'#176cbd','color')+categoryPalette()+artPicker('category')+(r?'':tick('addFirst','Add an item after saving')):
   tick('active','Enabled',r?.active!==false)+(modifier?`<div class="op-tools">${tick('required','Require a choice',d.required)}${tick('multiple','Allow multiple options',d.multiple)}</div>
   <div id="option-set">${(d.options||[{},{}]).map(option).join('')}</div><button type="button" id="append-option">+ Add option</button>
-  <p class="small muted">Option price and cost apply per unit. Use tracked add-ons for items with their own stock.</p>`:
+  <p class="small muted">Link an ingredient to add a shot or swap milk. Swaps remove the full original portion. Assign linked groups only to compatible items sold by piece.</p>`:
   `<label>Discount type<select name="type">${optionList({percent:'Percentage',fixed:'Fixed amount in PHP'},d.type)}</select></label>
   ${cashBox('value','Value · leave blank to enter at sale',d.value==null?'':d.type==='percent'?d.value:d.value/100)}${tick('restricted','Require restricted discount access',d.restricted)}
   ${cashBox('minimum','Minimum spend (PHP)',(d.minimum||0)/100,'required')}
   <div class="editor-grid">${box('start','Starts',d.start,'date')}${box('end','Ends',d.end,'date')}</div><p class="small muted">Optional dates use Philippine time. Only one discount applies per ticket.</p>`));
  const dlg=retailDialog((r?'Edit ':'Add ')+(category?'category':tab),body,async (b,f)=>{
-   const options=modifier?[...f.querySelectorAll('.choice-row')].map(row=>({name:R('[name=choice]',row).value,price:cents(R('[name=price]',row).value),cost:cents(R('[name=cost]',row).value)})):undefined;
+   const options=modifier?[...f.querySelectorAll('.choice-row')].map(row=>({name:R('[name=choice]',row).value,price:cents(R('[name=price]',row).value),cost:cents(R('[name=cost]',row).value),use:refreshUse(row)})):undefined;
    if(f.querySelector('[data-working]'))throw Error('Wait for the image to finish.');
    const payload=category?{name:b.name,color:b.color,id,photo:categoryArt()}:{id,kind:tab,revision:r?.revision,name:b.name,active:!!b.active,required:!!b.required,multiple:!!b.multiple,options,type:b.type,restricted:!!b.restricted,value:b.value===''?null:b.type==='percent'?Number(b.value):cents(b.value),minimum:cents(b.minimum),start:b.start,end:b.end};
    await api(category?'/categories':'/rules',r?'PATCH':'POST',payload);
@@ -182,7 +228,12 @@ function editRule(id){
  });
  const categoryArt=category?bindArtwork(dlg,'category',r?.photo,R('[name=name]',dlg)):null;
  if(modifier){
-   R('#append-option').onclick=()=>R('#option-set').insertAdjacentHTML('beforeend',option({}));
+   dlg.querySelectorAll('.choice-row').forEach(refreshUse);
+   R('#option-set').oninput=e=>{const row=e.target.closest('.choice-row');if(row)refreshUse(row)};
+   R('#append-option').onclick=()=>{
+     R('#option-set').insertAdjacentHTML('beforeend',option({}));
+     refreshUse(R('.choice-row:last-child',dlg));
+   };
    dlg.onclick=e=>{
      const row=e.target.closest('.choice-row');if(!row)return;
      if(e.target.hasAttribute('data-remove'))row.remove();
@@ -200,12 +251,13 @@ function editItem(key,copy=false){
  if(original?.details.ingredient)return editIngredient(original);
  const p=copy?{...original,sku:'',name:'',details:{...original.details,barcode:''}}:original,d=p?.details||{},sku=()=>{let n=10001;while(cat.products.some(x=>x.sku===String(n)||x.details.barcode===String(n)))n++;return String(n)};
  if(copy){key=undefined;p.sku=sku()}
+ if(copy==='duplicate'){p.name=original.name.slice(0,112)+' (copy)';p.variant_group=''}
  let photo=d.photo||'';
  const components=()=>cat.products.filter(x=>x.id!==key&&x.active&&x.track_stock).map(x=>({id:x.id,name:x.name+' · '+x.sku}));
  const part=o=>recipeRow(components(),o);
  const mods=productRules('modifier');
  const other=cat.products.filter(x=>x.id!==key&&!x.details.ingredient);
- content().innerHTML=page(copy?'Add variant':p?'Edit item':'Add item','Your saved changes apply to all branches.',actionBtn('cancel','Back to items'))+
+ content().innerHTML=page(copy==='duplicate'?'Duplicate item':copy?'Add variant':p?'Edit item':'Add item','Your saved changes apply to all branches.',actionBtn('cancel','Back to items'))+
  `<form id="item-editor"><div class="studio">
  <section class="card"><h2>Item details</h2><div class="editor-grid">
  ${box('name','Item name',p?.name,'text','required maxlength="120" placeholder="e.g. House blend"')}
@@ -223,9 +275,10 @@ function editItem(key,copy=false){
  <label>Inventory & costing<select name="inventory">${optionList({tracked:'Track stock',none:'Do not track',recipe:'Recipe / bundle'},d.recipe?.length?'recipe':p&&!p.track_stock?'none':'tracked')}</select></label></div>
  <small id="recipe-hint" class="muted">Making drinks or food? Choose Recipe / bundle under Inventory & costing to calculate ingredient costs.</small>
  <div id="bundle">
- <h3>Recipe per item</h3>
- <p class="small muted">Enter quantities for one serving. Each sale deducts these amounts from branch stock.</p>
- <div id="component-list">${(d.recipe||[]).map(part).join('')}</div>
+ <h3>Recipe & batch yield</h3>
+ ${box('batch','Servings per batch',d.batch||1,'number','min="1" max="9999" step="1" required')}
+ <p class="small muted">Enter the full batch quantities. Leave servings at 1 for a single drink. Costs and deductions below are per serving.</p>
+ <div id="component-list">${(d.recipe||[]).map(o=>part({...o,qty:o.qty*(d.batch||1)})).join('')}</div>
  <div class="op-tools"><button type="button" id="more-parts">+ Use existing</button><button type="button" id="new-ingredient">+ New ingredient</button></div>
  ${cashBox('extraCost','Other cost per item (PHP)',(d.extraCost||0)/100,'placeholder="0.00"')}
  <small class="muted">For prep or packaging without stock tracking. Count each cost once.</small>
@@ -234,6 +287,12 @@ function editItem(key,copy=false){
  <div class="bill-row"><span>Total cost per item</span><b id="recipe-total"></b></div>
  <div class="bill-row"><span>Gross profit before discounts</span><b id="recipe-profit"></b></div>
  </div></div>
+ <div id="yield-info" hidden><button type="button" id="check-yield">Check servings in stock</button><div id="yield-result" class="small" aria-live="polite"></div></div>
+ <div class="recipe-totals pricing-goal">
+ ${cashBox('marginGoal','Target gross margin (%)',d.target==null?'':d.target/100,'max="99.99" placeholder="Optional"')}
+ <div class="bill-row"><span>Suggested price</span><strong id="price-advice">—</strong></div>
+ <div class="small" id="margin-message" aria-live="polite"></div>
+ <button type="button" id="use-advice" hidden>Use suggested price</button></div>
  <details ${d.taxName?'open':''}><summary>Included tax · optional</summary><div class="editor-grid">${box('taxName','Tax label',d.taxName,'text','maxlength="50"')}${cashBox('rate','Rate (%)',(d.rate||0)/100,'max="100"')}</div><p class="small muted">The rate is already included in the entered price. Leave blank if unassigned.</p></details></section>
  <section class="card"><h2>Variants & choices</h2>${box('group','Variant group',p?.variant_group,'text','maxlength="80" placeholder="Group items like small and large"')}
  <p class="small muted">Items in the same group and category share a register tile. Save and add a variant to reuse these settings.</p>
@@ -247,12 +306,32 @@ function editItem(key,copy=false){
  const form=R('#item-editor'),el=form.elements,notice=R('.op-error',form);
  if(!cat.categories.length){el.category.value='new';el.newCategory.value='General'}
  if(d.variable)el.price.value='';
- const recipe=()=>[...form.querySelectorAll('.part-row')].map(readPortion);
+ const recipe=()=>[...form.querySelectorAll('.part-row')].map(row=>readPortion(row,Math.max(1,+el.batch.value||1)));
+ let estimateRevision=0;
+ R('#check-yield').onclick=async()=>{
+   const result=R('#yield-result'),ticket=++estimateRevision;
+   const rows=recipe();
+   if(!rows.length||!el.batch.checkValidity()||rows.some(o=>!o.product||!o.qty)||new Set(rows.map(o=>o.product)).size!==rows.length||form.querySelector('.part-row :invalid')){
+     result.textContent='Check ingredient quantities, duplicates and batch size first.';return;
+   }
+   result.textContent='Checking stock…';
+   try{
+     const balances=await api('/balances');
+     if(ticket!==estimateRevision)return;
+     const amounts=new Map(balances.map(p=>[p.branch_id+p.id,Math.round(p.stock*1000)]));
+     result.innerHTML=cat.branches.filter(x=>!branch||branch===x.id).map(x=>{
+       const limiting=rows.map(o=>({name:productBy(o.product)?.name,count:Math.floor((amounts.get(x.id+o.product)||0)/Math.round(o.qty*1000))})).sort((a,b)=>a.count-b.count)[0];
+       return `<p><b>${esc(x.name)} · ${limiting.count} servings</b> · Limited by ${esc(limiting.name)}</p>`;
+     }).join('')||'Add a branch to check stock.';
+   }catch(e){if(ticket===estimateRevision)result.textContent=e.message}
+ };
+ R('#use-advice').onclick=()=>{el.price.value=(+R('#use-advice').dataset.amount/100).toFixed(2);update()};
  let manualCost=d.recipe?.length?'0':el.cost.value,manualUnit=el.unit.value;
  function update(){
    const isNew=el.category.value==='new',bundle=el.inventory.value==='recipe';
    el.newCategory.closest('label').hidden=!isNew;el.newCategory.required=isNew;
    if(!el.cost.readOnly){manualCost=el.cost.value;manualUnit=el.unit.value}
+   estimateRevision++;R('#yield-result').textContent='';R('#yield-info').hidden=!bundle;
    R('#recipe-hint').hidden=bundle;R('#bundle').hidden=!bundle;el.cost.readOnly=bundle;
    R('#bundle').querySelectorAll('input,select').forEach(x=>x.disabled=!bundle);
    if(bundle){
@@ -268,6 +347,15 @@ function editItem(key,copy=false){
    }else if(el.unit.disabled){el.cost.value=manualCost;el.unit.value=manualUnit}
    el.unit.disabled=bundle;
    const price=el.price.value,variable=price==='';
+   const goal=el.marginGoal.value,netShare=1/(1+cents(el.rate.value)/10000),available=netShare-Number(goal)/100;
+   const amount=Math.ceil(cents(el.cost.value)/available-1e-8);
+   const valid=goal!==''&&available>0&&amount>0&&amount<=100000000;
+   const below=valid&&!variable&&cents(price)<amount;
+   const hint=R('#margin-message');
+   hint.textContent=goal===''?'Enter a target to calculate a selling price.':available<=0?'Lower the target for this tax rate.':!valid?'Check your cost and target.':(below?'Below target. ':'')+'Includes assigned tax, before modifiers and discounts.';
+   hint.classList.toggle('loss',below);
+   R('#price-advice').textContent=valid?money(amount):'—';
+   R('#use-advice').hidden=!valid||cents(price)===amount;R('#use-advice').dataset.amount=amount;
    R('#preview-margin').textContent=variable?'Variable':marginPct(cents(price),cents(el.cost.value),cents(el.rate.value));
    R('#new-ingredient').disabled=R('#more-parts').disabled=form.querySelectorAll('.part-row').length>=30;
    R('#quick-art').hidden=!isNew;
@@ -312,7 +400,7 @@ function editItem(key,copy=false){
        el.category.add(new Option(b.newCategory,b.category));el.category.value=b.category;update();
      }
      const saved=await api('/products',key?'PATCH':'POST',{id:key,category:b.category,sku:b.sku,name:b.name,price:cents(b.price),cost:cents(b.cost),group:b.group,color:b.color,active:!!b.active,track:b.inventory==='tracked',extras:data.getAll('extra'),
-      details:{description:b.description,barcode:b.barcode,unit:b.unit||'each',variable:b.price==='',extraCost:cents(b.extraCost||0),recipe:b.inventory==='recipe'?recipe():[],photo,shape:b.shape,modifiers:data.getAll('modifier'),taxName:b.taxName,rate:cents(b.rate)}});
+      details:{target:b.marginGoal===''?null:cents(b.marginGoal),batch:+b.batch||1,description:b.description,barcode:b.barcode,unit:b.unit||'each',variable:b.price==='',extraCost:cents(b.extraCost||0),recipe:b.inventory==='recipe'?recipe():[],photo,shape:b.shape,modifiers:data.getAll('modifier'),taxName:b.taxName,rate:cents(b.rate)}});
      libraryState=newList();await loadCatalog();
      if(view!=='catalog')return;
      if(variant)editItem(saved.id,true);else if(e.submitter?.value==='another'){libraryState.category=b.category;editItem()}else await itemLibrary(version);
@@ -378,6 +466,8 @@ document.addEventListener('click',e=>{
  if(a.itemsPage){s.page+=+a.itemsPage;showItems()}
  switch(a.library){
  case 'cancel':catalogView();break;
+ case 'template':chooseTemplate();break;
+ case 'duplicate':editItem(a.id,'duplicate');break;
  case 'ingredient':editIngredient();break;
  case 'in-category':libraryState={...newList(),category:a.id};editItem();break;
  case 'new':case 'edit':s.tab==='list'?editItem(a.id):editRule(a.id);break;

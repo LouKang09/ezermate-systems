@@ -27,7 +27,26 @@ const growthBtn=(key,title,cls='')=>`<button type="button" class="${cls}" data-g
 const growthEmpty=msg=>`<p class="muted gr-blank">${msg}</p>`;
 function healthList(r,limit){
  return r.notes.slice(0,limit).map(n=>`<div class="gr-note"><span class="gr-marker" data-level="${n.level}"></span><div><strong>${esc(n.label)}</strong><p>${esc(n.detail)}</p></div>
- ${n.view==='dashboard'||(n.view==='health'&&view==='health')?'':go(n.view,({lots:'Batches',reports:'Reports',inventory:'Inventory',expenses:'Expenses',shifts:'Shifts',health:'Budget'})[n.view])}</div>`).join('');
+ ${n.view==='dashboard'||(n.view==='health'&&view==='health')?'':go(n.view,({catalog:'Items',lots:'Batches',reports:'Reports',inventory:'Inventory',expenses:'Expenses',shifts:'Shifts',health:'Budget'})[n.view])}</div>`).join('');
+}
+function productPanel({items,waste,loss}){
+ const percent=n=>n==null?'—':n.toFixed(1)+'%';
+ const alerts=items.filter(x=>x.alert).length;
+ const rows=items.map(x=>[
+   '<strong>'+esc(x.name)+'</strong><br><small>'+esc(x.sku)+'</small>',money(x.cost),money(x.price),money(x.profit),
+   percent(x.margin),percent(x.target),x.suggested?money(x.suggested):'—',
+   esc([x.profit<0?'Loss':'',x.below?'Below target':'',x.margin<x.oldMargin?'Was '+percent(x.oldMargin):'',...x.risen].filter(Boolean).join(' · ')||'—')
+ ]);
+ return `<section class="card gr-notes" id="price-watch">
+ <div class="section-line"><h2>Product profitability</h2>${go('catalog','Review items')}</div>
+ <p class="small muted">All branches share catalog prices. Compare base recipes, target margins and items sold below cost. Prices include assigned tax and exclude discounts and optional extras.</p>
+ ${rows.length?`<strong>${alerts} to review · ${rows.length} monitored</strong>
+ <p class="small muted">Suggested prices use your target or the margin at the last recipe save. Saving the item resets its cost comparison. Prices never change automatically.</p>
+ ${table(['Item','Cost','Price','Profit','Margin','Target','Suggested','Change'],rows.slice(0,8))}
+ ${rows.length>8?'<details><summary>Show '+(rows.length-8)+' more items</summary>'+table(['Item','Cost','Price','Profit','Margin','Target','Suggested','Change'],rows.slice(8))+'</details>':''}`:'<p>Add a fixed-price recipe or set a target margin to start monitoring.</p>'}
+ </section><section class="card gr-notes"><h2>Waste this month · ${money(loss)}</h2>
+ <p class="small muted">Losses at the time of recording for the selected branches. Tracked separately from expenses and net sales.</p>
+ ${waste.length?table(['Reason','Entries','Value'],waste.map(l=>[esc(l.reason),l.entries,money(l.loss)])):'<p>No recorded waste this month.</p>'}</section>`;
 }
 function healthPanel(r){
  const business=user.tier==='Business',forecast=r.forecast!=null;
@@ -40,6 +59,7 @@ function healthPanel(r){
  ${business?cell('Projected net',forecast?money(r.forecast):'—','Month-end estimate'):cell('Orders',r.orders,'Month to date')}
  </div>
  <section class="card gr-notes"><h2>Recommended actions</h2>${healthList(r)}</section>
+ ${productPanel(r.products)}
  ${business?`<section class="card" id="gr-finance"><div class="section-line"><h2>Expense budget &amp; forecast</h2>
  ${user.role==='OWNER'&&branch?growthBtn('budget','Set budget','primary'):''}</div>
  <div class="gr-values"><div>Monthly budget<b>${spend}</b></div><div>Remaining<b>${r.budget==null?'—':money(r.budget-r.expenses)}</b></div>

@@ -166,8 +166,13 @@ function guideLessons(){
    add('item-art','catalog','[data-library=new]','Add an item','Choose a category, unique SKU and selling price. Add cost for profit reports. Check the suggested icon in Register preview or upload your own. Save the item as available for sale.','list');
    add('ingredient-stock','catalog','[data-library=ingredient]','Stock your ingredients','Enter the pack price and quantity for beans, milk or cups. Ingredients stay off the register. Receive stock in Inventory using kg, liters or pieces at each branch.','list');
    add('recipe-cost','catalog','[data-library=new]','Cost a drink or bundle','Choose Add item, then Inventory & costing → Recipe / bundle. Use existing stock or create an ingredient here. Enter grams, ml or pieces for one serving and check the profit. Save and add a variant for another size.','list');
+   add('templates-v1','catalog','[data-library=template]','Start from a business template','In Categories, select Business templates and choose your trade. Apply just the categories or include one example. Set its costs, stock and price before making it available.','categories');
+   add('copy-yield-v1','catalog','[data-library=new]','Price a recipe or copy it','Use Duplicate on a product to keep its recipe with a new SKU. Enter full batch quantities and the number of servings. Check servings in stock to see which ingredient limits each branch. A target margin suggests a price you can apply.','list');
+   add('linked-options-v1','catalog','[data-library=new]','Track extras and substitutions','In Modifiers, expand Ingredient use for an option. Pick the stock and quantity to use. For a swap, select the original ingredient to remove. Attach the group to compatible items sold by piece.','modifier');
    add('options','catalog','[data-item-tab=modifier]','Offer choices and discounts','Create a modifier such as Milk with priced choices. Assign it when editing an item. Use Discounts for fixed or percentage offers, dates and access limits.','modifier');
    add('inventory','inventory','[data-stock-tab=overview]','Enter opening stock','Select a branch and use Balances to enter a positive quantity change and low stock threshold. Tracked items need stock before checkout. Leave services untracked.');
+   if(user.tier!=='Free')add('receiving-v2','inventory','[data-stock-tab=orders]','Review delivery costs','In Orders, enter prices per stock unit. Confirming receipt updates stock-only ingredient costs across all branches. Uncheck the cost update to keep existing costs. Zero prices are ignored.');
+   if(user.tier!=='Free')add('waste-v1','inventory','[data-stock-tab=work]','Record losses once','Use Stock work → Waste & spoilage. Choose a reason and enter a positive quantity to remove. Discard a specific batch in Inventory batches instead. Business Health includes both records.');
    if(user.tier!=='Free')add('purchases','inventory','[data-stock-tab=orders]','Receive stock in stages','In Orders, add a supplier and save a purchase order. Receive only what arrived. For transfers, dispatch from the source and record receipt at the destination.');
    add('team','users','[data-task=create-user]','Assign a cashier','Choose Add employee and enter their email, password and assigned branch. The owner can set discount and refund permissions.');
    add('settings','settings','[data-ops-tab=payments]','Prepare the counter','Choose payments and receipt text under Payments & receipts. In Features, enable only the tools you use. Save changes and refresh the register.');
@@ -199,6 +204,7 @@ function guideLessons(){
  }
  add('lots-v1','lots','[data-growth=add]','Track expiration dates','Choose Add batch. Label units already on hand or receive a new delivery. Sales use the earliest expiry first. Discard expired units after checking the physical stock.');
  add('mail-v1','delivery','#gr-report','Schedule sales reports','Choose a period and delivery hour in Philippine time. Only the reviewed owner email receives reports. Select Off and save to stop delivery.');
+ if(isAdmin()&&user.tier!=='Free')add('margin-health-v1','health','#price-watch h2','Catch a shrinking margin','Product profitability compares current costs with the last recipe save. Check cost increases and suggested prices, then review Items. The waste report totals losses for the selected branches.');
  add('health-v1','health','.gr-notes h2','Review Business Health','Check stock risks, upcoming expiry dates and changes in weekly sales. Follow each recommendation to the relevant page. These checks run locally, without AI charges.');
  if(user.tier==='Business'&&isAdmin()){
    add('performance-v1','health','#gr-staff h2','Check cashier differences','Compare this month’s sales, refunds and discounts. Flagged shifts have a difference between counted and expected cash. Open Shifts to investigate.');
@@ -321,7 +327,7 @@ function cashReservations(){
  for(const row of pendingCash()){
    for(const i of row.sale.items){
      const p=productBy(i.product);
-     for(const part of p?.track_stock?[{product:p.id,qty:1}]:(p?.details?.recipe||[])){
+     for(const part of p?(stockParts(p,i)||[]):[]){
        reserved.set(part.product,(reserved.get(part.product)||0)+Math.round(i.qty*part.qty*1000));
      }
    }

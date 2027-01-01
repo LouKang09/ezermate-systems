@@ -154,3 +154,19 @@
  #bundle .op-tools button{flex:1 1 145px}
 }
 
+
+.use-option{grid-column:1/-1;min-width:0;padding:10px;background:#f3f7fc;border-radius:10px}
+.use-option summary{cursor:pointer;font-size:.86rem;font-weight:600}
+.use-option .editor-grid{margin:12px 0}
+#option-set>.choice-row{padding-block:10px}
+#yield-result p{margin:8px 0 0}
+#margin-message.loss{color:#ac2a31}
+#price-watch{min-width:0}
+#price-watch p{margin:8px 0 14px}
+#price-watch small{overflow-wrap:anywhere}
+#starter-preview{overflow-wrap:anywhere}
+@media(max-width:540px){
+ .use-option .editor-grid{grid-template-columns:minmax(0,1fr)}
+ #retail-dialog #option-set>.choice-row{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
+ #option-set>.choice-row>label:first-child{grid-column:1/-1}
+}

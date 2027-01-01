@@ -1,3 +1,4 @@
+import {stockRate} from './merchandise.mjs';
 import {changeLots} from './lots.mjs';
 import {randomUUID} from 'node:crypto';
 
@@ -44,7 +45,16 @@ export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
       register.validateStock(n,p.details,0);
       l.received=+(l.received+n).toFixed(3);
       need(l.received<=l.qty,'Cannot receive more than ordered');
-      if(n)await move(br,l.id,n,'PURCHASE',note);
+      if(n){
+        await move(br,l.id,n,'PURCHASE',note);
+        // A receipt, not an order or cancellation, is the pricing event.
+        if(b.updateCosts!==false&&p.details.ingredient&&l.cost>0&&l.cost!==Number(p.cost_cents)){
+          const pack=p.details.pack,scaled=pack.size*l.cost;
+          p.details.pack=Number.isSafeInteger(scaled)&&scaled<=100000000?{...pack,price:scaled}:{size:1,price:l.cost};
+          await db('UPDATE ez_products SET cost_cents=$3,details=$4 WHERE workspace_id=$1 AND id=$2',[w,l.id,l.cost,p.details]);
+          (event.updates??=[]).push({name:l.name,from:stockRate({cost_cents:p.cost_cents,details:{pack}}),to:l.cost,unit:l.unit});
+        }
+      }
       if(l.received<l.qty)state='Partial';
       event.received.push(n);
      }
@@ -56,10 +66,11 @@ export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
    }
    need(!old,'Already posted. Refresh inventory.',409);
    const kind=b.kind,br=await branchFor(u,b.branch,false,db),note=b.note?str(b.note,180):'';
-   need(['Count','Adjustment','Production','Transfer','Purchase'].includes(kind));
+   need(['Count','Adjustment','Production','Transfer','Purchase','Waste'].includes(kind));
    need(Array.isArray(b.lines)&&b.lines.length>0&&b.lines.length<=500,'Choose 1–500 stock lines');
    need(kind!=='Adjustment'||note,'Include a reason for the adjustment');
    need(kind!=='Production'||b.lines.length>1,'List the finished product first, then its ingredients');
+   if(kind==='Waste')need(['Spill','Spoilage','Damage','Other'].includes(b.reason)&&note,'Choose the reason and add a note.');
    const destination=kind==='Transfer'?await branchFor(u,b.destination,false,db):null;
    need(destination!==br,'Choose another destination');
    const vendor=kind==='Purchase'?id(b.supplier):null;
@@ -76,10 +87,10 @@ export function warehouse({q,need,admin,str,integer,id,branchFor,register}){
      delta=+(qty-before).toFixed(3);
     }
     if(kind==='Adjustment')need(qty!==0,'Enter a nonzero change');
-    if(kind==='Transfer'||(kind==='Production'&&lines.length))delta=-qty;
+    if(kind==='Waste'||kind==='Transfer'||(kind==='Production'&&lines.length))delta=-qty;
     if(kind==='Purchase')delta=0;
-    const lots=delta?await move(br,p.id,delta,kind.toUpperCase(),note):[];
-    lines.push({...(kind==='Transfer'?{lots}:{}),id:p.id,sku:p.sku,name:p.name,unit:p.details.unit||'each',qty,before,delta,received:0,cost:kind==='Purchase'?integer(l.cost):Number(p.cost_cents)});
+    const lots=delta?await move(br,p.id,delta,kind.toUpperCase(),kind==='Waste'?b.reason+' · '+note:note):[];
+    lines.push({...(kind==='Waste'?{reason:b.reason,loss:Math.round(stockRate(p)*qty)}:{}),...(kind==='Transfer'?{lots}:{}),id:p.id,sku:p.sku,name:p.name,unit:p.details.unit||'each',qty,before,delta,received:0,cost:kind==='Purchase'?integer(l.cost):stockRate(p)});
    }
    const state=kind==='Transfer'?'In transit':kind==='Purchase'?'Ordered':'Posted';
    await db(`INSERT INTO ez_documents(workspace_id,id,branch_id,destination,supplier,kind,state,lines,note,author)

@@ -1,4 +1,5 @@
-import {inventoryRateSQL} from './merchandise.mjs';
+import {randomUUID} from 'node:crypto';
+import {inventoryRateSQL,stockRate} from './merchandise.mjs';
 const local="(now() AT TIME ZONE 'Asia/Manila')::date";
 export const expiredQty=`COALESCE((SELECT sum(l.qty) FROM ez_lots l WHERE l.workspace_id=s.workspace_id AND l.branch_id=s.branch_id AND l.product_id=s.product_id AND l.expires<${local}),0)`;
 
@@ -51,7 +52,7 @@ export async function postLot({register,branchFor,id,str,need},u,b){
  need(['label','receive','discard','release'].includes(b.mode));
  return register.locked(w,async db=>{
    const args=[w,br,p];
-   const row=(await db(`SELECT details FROM ez_products WHERE workspace_id=$1 AND id=$3 AND track_stock AND $2::uuid IS NOT NULL`,args)).rows[0];
+   const row=(await db(`SELECT name,sku,cost_cents,details FROM ez_products WHERE workspace_id=$1 AND id=$3 AND track_stock AND $2::uuid IS NOT NULL`,args)).rows[0];
    need(row,'Choose a tracked item');
    const qty=register.validateStock(b.qty,row.details,0.001);
    const lots=[{code,expires,qty}],ref=code+' · '+expires;
@@ -60,7 +61,14 @@ export async function postLot({register,branchFor,id,str,need},u,b){
      need(lot&&Number(lot.qty)>=qty,'Check remaining batch quantity',409);
      const reason=str(b.reason,140);
      await changeLots(db,u,br,p,lots,b.mode.toUpperCase(),reason,-1);
-     if(b.mode==='discard')await register.stock(db,u,br,p,-qty,'DISCARD',ref+' · '+reason);
+     if(b.mode==='discard'){
+       await register.stock(db,u,br,p,-qty,'DISCARD',ref+' · '+reason);
+       const after=Number((await db('SELECT qty FROM ez_stock WHERE workspace_id=$1 AND branch_id=$2 AND product_id=$3',args)).rows[0].qty);
+       const line={id:p,sku:row.sku,name:row.name,unit:row.details.unit||'each',qty,before:+(after+qty).toFixed(3),delta:-qty,
+         cost:stockRate(row),loss:Math.round(qty*stockRate(row)),reason:'Batch discard'};
+       await db(`INSERT INTO ez_documents(workspace_id,id,branch_id,kind,state,lines,note,author)
+        VALUES($1,$2,$3,'Waste','Posted',$4,$5,$6)`,[w,randomUUID(),br,JSON.stringify([line]),ref+' · '+reason,u.id]);
+     }
    }else{
      if(b.mode==='receive')await register.stock(db,u,br,p,qty,'REPLENISH',ref);
      const available=(await db(`SELECT qty-COALESCE((SELECT sum(qty) FROM ez_lots WHERE workspace_id=$1 AND branch_id=$2 AND product_id=$3),0) remaining

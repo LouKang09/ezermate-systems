@@ -1,3 +1,4 @@
+import {priceCatalog,stockRate} from './merchandise.mjs';
 import {delivery} from './delivery.mjs';
 import {pickup} from './pickup.mjs';
 import {batches,postLot,expiredQty} from './lots.mjs';
@@ -5,6 +6,36 @@ const php=c=>new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).fo
 const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
 const shift=(day,n)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
 const local="(now() AT TIME ZONE 'Asia/Manila')::date";
+// Compare catalog costs to the product's last saved recipe, independently of paid sales.
+async function productHealth(q,w,br,start){
+ const products=(await q(`SELECT id,name,sku,cost_cents,price_cents,active,details-'photo' details FROM ez_products WHERE workspace_id=$1`,[w])).rows;
+ const saved=new Map(products.map(p=>[p.id,+p.cost_cents]));
+ const byId=new Map(products.map(p=>[p.id,p]));
+ priceCatalog(products);
+ const items=[];
+ for(const p of products){
+   const d=p.details,price=+p.price_cents,cost=+p.cost_cents;
+   if(!p.active||d.ingredient||d.variable)continue;
+   const net=1/(1+(d.rate||0)/10000),prior=saved.get(p.id);
+   const profit=Math.round(price*net)-cost;
+   const margin=price?100*(net-cost/price):null;
+   const oldMargin=price?100*(net-prior/price):null;
+   const target=d.target==null?null:d.target/100;
+   const below=target!=null&&margin!=null&&margin+1e-8<target;
+   const risen=(d.recipe||[]).map(x=>byId.get(x.product)).filter(x=>x&&d.baseline?.[x.id]>0&&stockRate(x)>d.baseline[x.id])
+    .map(x=>x.name+' +'+(100*(stockRate(x)/d.baseline[x.id]-1)).toFixed(1)+'%');
+   const aim=target==null?oldMargin:target;
+   const suggested=aim!=null&&aim>=0&&net>aim/100&&cost?Math.ceil(cost/(net-aim/100)-1e-8):null;
+   if(d.recipe?.length||target!=null||profit<0)items.push({id:p.id,name:p.name,sku:p.sku,cost,price,profit,margin,oldMargin,target,below,risen,
+     alert:below||cost>prior||profit<0,suggested:suggested<=100000000?suggested:null});
+ }
+ items.sort((a,b)=>Number(b.alert)-Number(a.alert)||a.profit-b.profit);
+ const waste=(await q(`SELECT line->>'reason' reason,sum((line->>'loss')::bigint) loss,count(*) entries
+   FROM ez_documents d CROSS JOIN LATERAL jsonb_array_elements(d.lines) line WHERE d.workspace_id=$1
+   AND d.kind='Waste' AND ($2::uuid IS NULL OR d.branch_id=$2)
+   AND d.created_at>=$3::date::timestamp AT TIME ZONE 'Asia/Manila' GROUP BY 1 ORDER BY loss DESC`,[w,br,start])).rows;
+ return {items,waste,loss:waste.reduce((s,x)=>s+Number(x.loss),0)};
+}
 export function growth(deps){
  const {q,admin,register,branchFor,need,integer}=deps;
  const mail=delivery(deps),shop=pickup(deps);
@@ -65,6 +96,16 @@ export function growth(deps){
    if(margins.length)add('Review','Falling margins · '+margins.length+(margins.length===1?' item':' items'),margins[0].name+' lost '+margins[0].drop_points+' percentage points versus the prior week. Review cost and discounts on non-returned sales.','reports');
    if(sales.gross&&sales.discounts/sales.gross>=.1)add('Review','Discounts reached '+(100*sales.discounts/sales.gross).toFixed(1)+'%','Review offers and cashier limits for the current month.','reports');
    const result={notes,month,day,days,net:sales.revenue-sales.cost-sales.tax-sales.expenses,expenses:+sales.expenses,orders:sales.orders,week:+week.revenue,previous:+week.previous};
+   result.products=await productHealth(q,w,br,start);
+   const alerts=result.products.items.filter(x=>x.alert);
+   if(alerts.length){
+     const a=alerts[0],drop=a.margin!=null&&a.margin<a.oldMargin;
+     const cause=a.risen.length?a.risen.join(', ')+'. ':'';
+     const detail=drop?'Margin fell from '+a.oldMargin.toFixed(1)+'% to '+a.margin.toFixed(1)+'%. ':a.profit<0?'Loss of '+php(-a.profit)+' per item. ':'Below target. ';
+     const action=a.suggested>a.price?'Review a price of '+php(a.suggested)+'.':'Review ingredient costs and selling price.';
+     notes.unshift({level:'Review',label:'Check pricing · '+a.name,detail:cause+detail+action,view:'catalog'});
+   }
+   if(result.products.loss)add('Review','Waste this month · '+php(result.products.loss),'Largest loss category · '+result.products.waste[0].reason+'. Review Stock work for affected items.','inventory');
    if(u.tier==='Business'){
      const budget=(await q(`SELECT SUM(m.amount) amount,COUNT(m.amount) branches,COUNT(*) total
        FROM ez_branches b LEFT JOIN ez_budgets m ON m.workspace_id=b.workspace_id AND m.branch_id=b.id AND m.month=$3

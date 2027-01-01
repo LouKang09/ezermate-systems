@@ -6,6 +6,7 @@ const stockTasks={
  Transfer:['arrow-right-left','Transfer order','Send stock now and confirm arrival later.'],
  Count:['scan-barcode','Inventory count','Scan or enter a full or partial count.'],
  Adjustment:['list-plus','Adjust stock','Log deliveries, loss, damage or corrections.'],
+ Waste:['trash-2','Waste & spoilage','Record spills, spoilage and damage at current cost.'],
  Production:['factory','Production','Turn ingredients into finished stock.']
 };
 function printSection(html){
@@ -82,16 +83,18 @@ function supplierDialog(){
  });
 }
 function stockEditor(kind,data,vendors){
+ const waste=kind==='Waste';
  const count=kind==='Count',po=kind==='Purchase',build=kind==='Production',adjust=kind==='Adjustment',key=crypto.randomUUID();
  let lines=[];
  const d=retailDialog(stockTasks[kind][1],`<label>${kind==='Transfer'?'From':'Branch'}<select name="branch" required>${opt(cat.branches,branch||(cat.branches.length===1?cat.branches[0].id:''),'Choose branch')}</select></label>
  ${kind==='Transfer'?'<label>Send to<select name="destination" required></select></label>':''}
  ${po?'<label>Supplier<select name="supplier" required>'+opt(vendors)+'</select></label>':''}
- <p class="small muted">${build?'First add the finished product, then everything consumed by this batch.':adjust?'Use a minus for damage or loss and a plus for new stock.':count?'Only listed products change. Scanning again adds one. Enter zero for an empty shelf.':po?'Buying prices apply to this order only. Receive items later.':'Dispatch removes stock here until the order is received or recalled.'}</p>
+ <p class="small muted">${waste?'Enter positive quantities to remove. For a specific or expired batch, use Inventory batches → Discard.':build?'First add the finished product, then everything consumed by this batch.':adjust?'Use a minus for damage or loss and a plus for new stock.':count?'Only listed products change. Scanning again adds one. Enter zero for an empty shelf.':po?'Enter each price per stock unit. Receiving a delivery can update ingredient costs across all branches.':'Dispatch removes stock here until the order is received or recalled.'}</p>
  <div class="op-tools"><input type="search" id="scan-stock" placeholder="Scan barcode or SKU + Enter" aria-label="Scan stock">
  ${count?task('full','List all'):''}</div><div id="stock-lines"></div>
  <label>Choose an item to add<select id="stock-item"></select></label><div id="stock-total"></div>
- ${box('note',adjust?'Reason · damage, loss, delivery or correction':'Reference or note','','text','maxlength="180" '+(adjust?'required':''))}`,async b=>{
+ ${waste?'<label>Reason<select name="reason">'+optionList({Spill:'Spill',Spoilage:'Spoilage',Damage:'Damage',Other:'Other'})+'</select></label>':''}
+ ${box('note',waste?'What happened?':adjust?'Reason · damage, loss, delivery or correction':'Reference or note','','text','maxlength="180" '+(adjust||waste?'required':''))}`,async b=>{
    if(!lines.length)throw Error('Add products first');
    await api('/warehouse','POST',{...b,id:key,kind,lines:lines.map(x=>({id:x.id,qty:+x.qty,expected:+x.stock,cost:cents(x.cost)}))});
    await reload();toast(kind+' saved');
@@ -99,7 +102,8 @@ function stockEditor(kind,data,vendors){
  const branchInput=R('[name=branch]',d),picker=R('#stock-item',d),scanner=R('#scan-stock',d),wrap=R('#stock-lines',d);
  const choices=()=>data.filter(x=>x.branch_id===branchInput.value);
  function update(){
-  R('#stock-total',d).textContent=po?'Order total · '+money(lines.reduce((s,l)=>s+Math.round(l.qty*cents(l.cost)),0)):build?'Ingredient cost · '+money(lines.slice(1).reduce((s,l)=>s+l.qty*l.cost_cents,0)):lines.length+(lines.length===1?' item':' items');
+  const inputs=lines.slice(1).reduce((s,l)=>s+l.qty*l.cost_cents,0);
+  R('#stock-total',d).textContent=waste?'Loss at cost · '+money(lines.reduce((s,l)=>s+Math.round(l.qty*l.cost_cents),0)):po?'Order total · '+money(lines.reduce((s,l)=>s+Math.round(l.qty*cents(l.cost)),0)):build?'Ingredient cost · '+money(inputs)+(lines[0]?.qty>0?' · '+money(inputs/lines[0].qty)+' per output unit':''):lines.length+(lines.length===1?' item':' items');
  }
  function draw(){
   picker.innerHTML=opt(choices().filter(x=>!lines.some(l=>l.id===x.id)).map(x=>({...x,name:x.name+' · '+x.sku})), '',build&&!lines.length?'Select finished product':'Select a product');
@@ -112,7 +116,7 @@ function stockEditor(kind,data,vendors){
   const existing=lines.find(x=>x.id===p.id);
   if(!existing&&lines.length>=500){R('[role=alert]',d).textContent='Post these 500 lines before continuing.';return}
   if(existing)existing.qty=+existing.qty+1;
-  else lines.push({...p,qty:1,cost:p.cost_cents/100});
+  else lines.push({...p,qty:1,cost:Math.round(p.cost_cents)/100});
   draw();
  }
  function reset(){
@@ -151,16 +155,24 @@ function stockEditor(kind,data,vendors){
 }
 function documentDialog(x,supplier){
  const pending=['Ordered','Partial','In transit'].includes(x.state),po=x.kind==='Purchase';
- const cols=['SKU','Item','Unit','Quantity','Unit cost (PHP)',...(po?['Received']:['Before','Change'])];
- const rows=x.lines.map(l=>[l.sku,l.name,l.unit,l.qty,(l.cost/100).toFixed(2),...(po?[l.received]:[l.before,l.delta])]);
+ const ingredients=po&&x.lines.some(l=>l.received<l.qty&&productBy(l.id)?.details.ingredient);
+ const loss=x.kind==='Waste';
+ const cols=['SKU','Item','Unit','Quantity','Unit cost (PHP)',...(po?['Received']:loss?['Reason','Loss (PHP)']:['Before','Change'])];
+ const rows=x.lines.map(l=>[l.sku,l.name,l.unit,l.qty,(l.cost/100).toFixed(2),...(po?[l.received]:loss?[l.reason,(l.loss/100).toFixed(2)]:[l.before,l.delta])]);
  const d=retailDialog(x.kind+' · '+x.id.slice(0,8),`<p>${esc([supplier,branchLabel(x.branch_id),x.destination?branchLabel(x.destination):'',x.state,x.note].filter(Boolean).join(' · '))}</p>
  ${table(cols,rows.map(r=>r.map(esc)))}
  ${po?'<b>Order total · '+money(x.lines.reduce((s,l)=>s+Math.round(l.qty*l.cost),0))+'</b>':''}
+ ${loss?'<strong>Total loss · '+money(x.lines.reduce((s,l)=>s+l.loss,0))+'</strong>':''}
  ${task('export-order','Download CSV')}
  ${x.events.map(e=>`<small>${localDate(e.at)} · ${esc(e.by)} · ${e.cancel?'Closed':e.received.length?esc(e.received.map((n,i)=>x.lines[i].name+' × '+n).join(', ')):'Received'}</small>`).join('')}
+ ${x.events.flatMap(e=>(e.updates||[]).map(a=>'<small>'+esc(a.name)+' · '+money(a.from)+' → '+money(a.to)+' / '+esc(a.unit)+'</small>')).join('')}
  ${pending&&po?'<h3>Receive now</h3>'+x.lines.map((l,i)=>box('receive'+i,esc(l.name),+(l.qty-l.received).toFixed(3),'number','required step=".001" min="0"')).join(''):''}
+ ${pending&&ingredients?'<div class="recipe-totals">'+x.lines.filter(l=>l.received<l.qty&&productBy(l.id)?.details.ingredient).map(l=>{
+    const previous=+productBy(l.id).cost_cents;
+    return '<div class="bill-row"><span>'+esc(l.name)+'</span><strong>'+money(previous)+' → '+(l.cost?money(l.cost):'No change')+' / '+esc(l.unit)+'</strong></div>';
+  }).join('')+'</div>'+tick('updateCosts','Update ingredient costs for all branches',true)+'<small>Use the order price per stock unit for received ingredients. Zero prices are ignored. Saved selling prices stay unchanged.</small>':''}
  ${pending?tick('cancel',po?'Close remaining quantities without receiving':'Recall to source instead of receiving'):''}`,pending?async b=>{
-  await api('/warehouse','PATCH',{id:x.id,revision:x.revision,cancel:!!b.cancel,received:x.lines.map((_,i)=>+b['receive'+i])});await reload();toast('Order updated');
+  await api('/warehouse','PATCH',{id:x.id,revision:x.revision,cancel:!!b.cancel,updateCosts:!!b.updateCosts,received:x.lines.map((_,i)=>+b['receive'+i])});await reload();toast('Order updated');
  }:null,'Confirm receipt');
  R('[data-task=export-order]',d).onclick=()=>downloadRows([['Order',x.id,supplier,branchLabel(x.branch_id),x.note],cols,...rows],'order-'+x.id.slice(0,8)+'.csv');
  if(pending)R('[name=cancel]',d).onchange=e=>{R('.primary',d).textContent=e.target.checked?po?'Close order':'Recall stock':'Confirm receipt'};

@@ -1,5 +1,11 @@
 import {randomUUID} from 'node:crypto';
 
+const starters={
+   cafe:{title:'Café',groups:['Coffee','Tea','Cold drinks','Pastries'],item:'House latte',parts:[['Espresso beans','kg',.018],['Milk','L',.15],['Cup','each',1]]},
+   bakery:{title:'Bakery',groups:['Bread','Pastries','Cakes','Cookies'],item:'Dinner roll',parts:[['Bread flour','kg',.055],['Butter','kg',.005]]},
+   grocery:{title:'Grocery',groups:['Beverages','Snacks','Pantry','Household'],item:'Bottled water',parts:[]},
+   restaurant:{title:'Restaurant',groups:['Rice meals','Sides','Drinks','Desserts'],item:'Chicken rice bowl',parts:[['Chicken','kg',.15],['Rice','kg',.08]]}
+};
 export function validArtwork(image){
  return typeof image==='string'&&image.length<=48000&&(!image||
   /^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)||
@@ -38,9 +44,17 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    need(/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v,'Invalid date');
    return v;
  };
+ function checkLinks(options,details){
+   for(const o of options){
+     if(!o.use)continue;
+     need((details.unit||'each')==='each','Stock-linked modifiers require an item sold by piece.');
+     if(o.use.replace)need(details.recipe?.some(r=>r.product===o.use.replace),'Choose a recipe containing the ingredient to replace, or detach this modifier.');
+   }
+ }
  function settings(b){
    if(b.kind==='modifier'){
-     const options=list(b.options,30).map(o=>({name:str(o.name,60),price:integer(o.price),cost:integer(o.cost??0)}));
+     const options=list(b.options,30).map(o=>({name:str(o.name,60),price:integer(o.price),cost:integer(o.cost??0),
+      ...(o.use?{use:{product:id(o.use.product),qty:quantity(o.use.qty),replace:o.use.replace?id(o.use.replace):null}}:{})}));
      need(options.length&&new Set(options.map(x=>x.name.toLowerCase())).size===options.length,'Add distinct options');
      return {options,required:b.required===true,multiple:b.multiple===true};
    }
@@ -70,6 +84,9 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      cost=integer(Math.round(pack.price/pack.size));
    }else if(!recipe.length)cost=integer(b.cost);
    const extraCost=recipe.length?integer(d.extraCost??0):0;
+   const target=d.target==null?null:integer(d.target,0,9999);
+   const baseline={};
+   const batch=recipe.length?integer(d.batch??1,1,9999):1;
    const refs=[...new Set([...extras,...recipe.map(o=>o.product)])];
    need(!refs.includes(key),'An item cannot include itself');
    if(refs.length){
@@ -78,11 +95,16 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      for(const part of recipe){
        const p=rows.find(x=>x.id===part.product);
        need(p.active&&p.track_stock,'Select an active, stock-tracked ingredient.');
+       baseline[p.id]=stockRate(p);
        quantity(part.qty,(p.details.unit||'each')==='each');
      }
      if(recipe.length)cost=integer(recipeCost(recipe,new Map(rows.map(x=>[x.id,x])),extraCost));
    }
-   if(modifiers.length)need((await db("SELECT id FROM ez_rules WHERE workspace_id=$1 AND kind='modifier' AND id=ANY($2::uuid[])",[w,modifiers])).rowCount===modifiers.length,'Unknown modifier');
+   if(modifiers.length){
+     const groups=await db("SELECT settings FROM ez_rules WHERE workspace_id=$1 AND kind='modifier' AND id=ANY($2::uuid[])",[w,modifiers]);
+     need(groups.rowCount===modifiers.length,'Unknown modifier');
+     for(const g of groups.rows)checkLinks(g.settings.options,{unit,recipe});
+   }
    if(old){
      const changedUnit=(old.details.unit||'each')!==unit;
      if(changedUnit||!b.track||b.active===false)await checkPending(db,w,[key]);
@@ -91,7 +113,8 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    }
    const taxName=text(d.taxName,50),rate=integer(d.rate??0,0,10000);
    need(!rate||taxName,'Enter a tax label');
-   const details={...(ingredient?{ingredient,pack}:{}),...(recipe.length?{extraCost}:{}),description:text(d.description,600),unit,barcode,variable:d.variable===true,recipe,modifiers,
+   need(target===null||target*(10000+rate)<100000000,'Target margin is too high for the included tax.');
+   const details={...(target!==null?{target}:{}),...(recipe.length?{batch,baseline}:{}),...(ingredient?{ingredient,pack}:{}),...(recipe.length?{extraCost}:{}),description:text(d.description,600),unit,barcode,variable:d.variable===true,recipe,modifiers,
     photo,shape:['circle','square','diamond','hexagon'].includes(d.shape)?d.shape:'square',rate,taxName};
    need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND id<>$2 AND (sku=$3 OR details->>'barcode'=$3 OR ($4<>'' AND (sku=$4 OR details->>'barcode'=$4)))",[w,key,sku,barcode])).rowCount,'SKU or barcode already used by another item',409);
    let category=b.category;
@@ -112,17 +135,61 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    const used=await db(`SELECT 1 FROM ez_products p CROSS JOIN LATERAL jsonb_array_elements(p.details->'recipe') part
      WHERE p.workspace_id=$1 AND (part->>'product')::uuid=ANY($2::uuid[]) LIMIT 1`,[w,keys]);
    need(!used.rowCount,'Remove this ingredient from existing recipes before changing its unit, tracking or availability.',409);
+   const linked=await db(`SELECT 1 FROM ez_rules g CROSS JOIN LATERAL jsonb_array_elements(g.settings->'options') o
+     WHERE g.workspace_id=$1 AND ((o->'use'->>'product')::uuid=ANY($2::uuid[]) OR (o->'use'->>'replace')::uuid=ANY($2::uuid[])) LIMIT 1`,[w,keys]);
+   need(!linked.rowCount,'Remove the ingredient from modifier options first.',409);
    const pending=await db(`SELECT 1 FROM ez_documents d CROSS JOIN LATERAL jsonb_array_elements(d.lines) l
      WHERE d.workspace_id=$1 AND d.state IN ('Ordered','Partial','In transit') AND (l->>'id')::uuid=ANY($2::uuid[]) LIMIT 1`,[w,keys]);
    need(!pending.rowCount,'Receive or close open orders before changing stock tracking, units or availability.',409);
  }
  async function route(u,action,b){
    const w=u.workspace_id;
-   if(!['POST /products','PATCH /products','POST /products/import','PATCH /products/bulk','POST /rules','PATCH /rules'].includes(action))return;
+   if(action==='GET /products/templates'){admin(u);return starters}
+   if(!['POST /products/templates','POST /products','PATCH /products','POST /products/import','PATCH /products/bulk','POST /rules','PATCH /rules'].includes(action))return;
    admin(u);
    return locked(w,async db=>{
+     if(action==='POST /products/templates'){
+       need(Object.hasOwn(starters,b.template),'Choose a template.');
+       const {groups,item,parts}=starters[b.template];
+       const cats=(await db('SELECT id,name FROM ez_categories WHERE workspace_id=$1',[w])).rows;
+       let first,added=0;
+       for(const [index,name] of groups.entries()){
+         let category=cats.find(x=>x.name.trim().toLowerCase()===name.toLowerCase())?.id;
+         if(!category){
+           category=randomUUID();added++;
+           await db('INSERT INTO ez_categories(workspace_id,id,name,color) VALUES($1,$2,$3,$4)',[w,category,name,['#2452bc','#087c70','#7238aa','#ad5729'][index]]);
+         }
+         first??=category;
+       }
+       if(!b.draft)return {added};
+       const existing=(await db('SELECT name FROM ez_products WHERE workspace_id=$1',[w])).rows;
+       const conflict=[item,...parts.map(x=>x[0])].find(name=>existing.some(x=>x.name.trim().toLowerCase()===name.toLowerCase()));
+       need(!conflict,(conflict||'Item')+' already exists. Apply just the categories and use your own items.',409);
+       const basic=()=>({price:0,cost:0,track:true,color:'#167968',sku:'EZ-'+randomUUID().slice(0,10)});
+       const recipe=[];
+       for(const [name,unit,qty] of parts){
+         const ingredient=await save(db,w,{...basic(),name,details:{ingredient:true,unit,pack:{price:0,size:1}}},false);
+         recipe.push({product:ingredient.id,qty});
+       }
+       const draft=await save(db,w,{...basic(),category:first,name:item,active:false,track:!parts.length,details:{recipe,variable:true}},false);
+       return {added,id:draft.id};
+     }
      if(action.endsWith('/rules')){
        const opts=settings(b),key=action==='POST /rules'?randomUUID():id(b.id);
+       if(b.kind==='modifier'){
+         const uses=opts.options.map(o=>o.use).filter(Boolean);
+         if(uses.length){
+           const refs=uses.flatMap(o=>[o.product,o.replace]).filter(Boolean);
+           const stock=(await db('SELECT id,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND active AND track_stock',[w,refs])).rows;
+           need(refs.every(k=>stock.some(x=>x.id===k)),'Choose active tracked ingredients.');
+           for(const o of uses){
+             need(o.product!==o.replace,'Choose a different replacement.');
+             quantity(o.qty,(stock.find(x=>x.id===o.product).details.unit||'each')==='each');
+           }
+           const attached=await db(`SELECT details FROM ez_products WHERE workspace_id=$1 AND details->'modifiers' ? $2`,[w,key]);
+           for(const p of attached.rows)checkLinks(opts.options,p.details);
+         }
+       }
        const v=[w,key,b.kind,str(b.name,80),b.active!==false,opts];
        if(action==='POST /rules')await db('INSERT INTO ez_rules(workspace_id,id,kind,name,active,settings) VALUES($1,$2,$3,$4,$5,$6)',v);
        else need((await db('UPDATE ez_rules SET name=$4,active=$5,settings=$6,revision=revision+1 WHERE workspace_id=$1 AND id=$2 AND kind=$3 AND revision=$7',[...v,integer(b.revision,1)])).rowCount,'This entry changed. Reload and try again.',409);
@@ -168,12 +235,6 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      const price=d.variable?integer(i.price,1):Number(p.price_cents);
      const mods=[];
      let c=Number(p.cost_cents);
-     const parts=d.recipe||[];
-     if(parts.length){
-       const rows=(await db('SELECT id,cost_cents,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND track_stock AND active',[w,parts.map(x=>x.product)])).rows;
-       need(rows.length===parts.length,'A component is unavailable',409);
-       c=integer(recipeCost(parts,new Map(rows.map(x=>[x.id,x])),d.extraCost||0));
-     }
      for(const key of d.modifiers||[]){
        const g=rules.find(x=>x.id===key&&x.kind==='modifier');
        if(!g)continue;
@@ -187,17 +248,32 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
        }
      }
      need(mods.length===i.choices.length,'Check selected modifiers',409);
+     // Resolve all swaps against the original recipe before adding extras.
+     const usage=new Map((d.recipe||[]).map(o=>[o.product,o.qty]));
+     checkLinks(mods,d);
+     for(const {use} of mods)if(use?.replace)need(usage.delete(use.replace),'Choose only one substitution per ingredient.',409);
+     for(const {use} of mods)if(use)usage.set(use.product,Number(((usage.get(use.product)||0)+use.qty).toFixed(3)));
+     const parts=Array.from(usage,([product,qty])=>({product,qty}));
+     if(parts.length){
+       const rows=(await db('SELECT id,cost_cents,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND track_stock AND active',[w,parts.map(x=>x.product)])).rows;
+       need(rows.length===parts.length,'A component is unavailable',409);
+       c=integer(recipeCost(parts,new Map(rows.map(x=>[x.id,x])),d.recipe?.length?d.extraCost||0:c));
+     }
+     if(p.track_stock)parts.push({product:p.id,qty:1});
      const unitPrice=price+mods.reduce((s,o)=>s+o.price,0),unitCost=c+mods.reduce((s,o)=>s+o.cost,0);
      const amount=Math.round(unitPrice*Math.round(qty*1000)/1000),lineCost=Math.round(unitCost*Math.round(qty*1000)/1000);
      gross+=amount;cost+=lineCost;
-     const line=lines.get(p.id)||{p,qty:0,snapshot:{sku:p.sku,unit,rate:d.rate||0,taxName:d.taxName||'',amount:0,cost:0,parts,entries:[]}};
+     const line=lines.get(p.id)||{p,qty:0,snapshot:{sku:p.sku,unit,rate:d.rate||0,taxName:d.taxName||'',amount:0,cost:0,usage:[],entries:[]}};
      line.qty=Number((line.qty+qty).toFixed(3));need(line.qty<=9999,'Item quantity too large');
      line.snapshot.amount+=amount;line.snapshot.cost+=lineCost;
      line.snapshot.entries.push({qty,unitPrice,amount,mods});
      lines.set(p.id,line);
-     for(const part of p.track_stock?[{product:p.id,qty:1}]:parts){
-       const n=(deductions.get(part.product)||0)+Math.round(qty*part.qty*1000);
-       deductions.set(part.product,n);
+     for(const part of parts){
+       const used=Math.round(qty*part.qty*1000);
+       const prior=line.snapshot.usage.find(x=>x.product===part.product);
+       if(prior)prior.qty=(Math.round(prior.qty*1000)+used)/1000;
+       else line.snapshot.usage.push({product:part.product,qty:used/1000});
+       deductions.set(part.product,(deductions.get(part.product)||0)+used);
      }
    }
    need(Number.isSafeInteger(gross)&&gross<=100000000000&&Number.isSafeInteger(cost),'Order too large');

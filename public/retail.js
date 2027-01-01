@@ -72,12 +72,23 @@ function priced(i){
  const unitPrice=Number(p?.details.variable?i.price||0:p?.price_cents||0)+mods.reduce((sum,o)=>sum+o.price,0);
  return {invalid,p,mods,unitPrice,amount:Math.round(unitPrice*Math.round(i.qty*1000)/1000)};
 }
+function stockParts(p,i){
+ const uses=priced({...i,choices:i.choices||[]}).mods.map(o=>o.use).filter(Boolean);
+ const parts=new Map((p.details.recipe||[]).map(o=>[o.product,o.qty]));
+ for(const u of uses)if(u.replace&&!parts.delete(u.replace))return null;
+ for(const u of uses)parts.set(u.product,(parts.get(u.product)||0)+u.qty);
+ const result=Array.from(parts,([product,qty])=>({product,qty}));
+ if(p.track_stock)result.push({product:p.id,qty:1});
+ return result;
+}
 function shortage(entries){
  const demand=cashReservations();
  for(const [key,n] of entries){
    const p=productBy(key.split('_')[0]);
    if(!p?.active)return true;
-   for(const part of p.track_stock?[{product:p.id,qty:1}]:(p.details.recipe||[])){
+   const parts=stockParts(p,cartItem(key,n));
+   if(!parts)return true;
+   for(const part of parts){
      const component=productBy(part.product),qty=(demand.get(part.product)||0)+Math.round(n*part.qty*1000);
      if(!component?.active||qty>Math.round(component.stock*1000))return true;
      demand.set(part.product,qty);
@@ -114,7 +125,15 @@ function increment(key,by){
 function noStock(p){
  if(p.details.ingredient)return false;
  if(p.details.recipe?.length){
-   const trial=new Map(cart);trial.set(p.id+'_',(trial.get(p.id+'_')||0)+1);return shortage(trial);
+   const trial=new Map(cart);trial.set(p.id+'_',(trial.get(p.id+'_')||0)+1);
+   if(!shortage(trial))return false;
+   // An out-of-stock base recipe may still be made with a substitution.
+   return !rulesFor(p).some(g=>g.settings.options.some((o,index)=>{
+     if(!o.use?.replace)return false;
+     const key=lineKey({product:p.id,choices:[{id:g.id,revision:g.revision,index}]});
+     const swap=new Map(cart);swap.set(key,(swap.get(key)||0)+1);
+     return !shortage(swap);
+   }));
  }
  return p.track_stock&&Number(p.stock)<=qtyFor(p.id);
 }
@@ -126,7 +145,7 @@ function selectItem(key,exact=false,weight=""){
  const extrasOf=a=>(a.extras||[]).map(productBy).filter(x=>x?.active&&!x.details.ingredient&&!x.details.variable&&!rulesFor(x).length&&(x.details.unit||'each')==='each');
  if(variants.length===1&&!extrasOf(p).length&&!p.details.variable&&!rulesFor(p).length&&(p.details.unit||'each')==='each'&&!p.details.description)return addLines([{product:key,qty:1,choices:[]}]);
  const choices=variants.map(a=>`<label class="pick"><input type="radio" name="sku" value="${a.id}" ${noStock(a)?'disabled':''} required>
- <span>${esc(a.name)}<small>${esc(a.sku)} · ${a.track_stock?Number(a.stock)+' available':'Untracked'}</small></span><b>${sellPrice(a)}</b></label>`).join('');
+ <span>${esc(a.name)}<small>${esc(a.sku)} · ${a.track_stock?Number(a.stock)+' available':a.details.recipe?.length?'Made to order':'Untracked'}</small></span><b>${sellPrice(a)}</b></label>`).join('');
  const selected=f=>{
    const b=fields(f);
    return {product:b.sku,qty:Number(b.measure||1),...(b.price?{price:cents(b.price)}:{}),choices:[...f.querySelectorAll('[data-option]:checked')].map(el=>({id:el.dataset.option,revision:+el.dataset.revision,index:+el.value}))};
@@ -139,6 +158,14 @@ function selectItem(key,exact=false,weight=""){
  const f=R('form',dlg);
  function update(){
    const item=selected(f);
+   const trial=new Map(cart),key=lineKey(item);
+   trial.set(key,(trial.get(key)||0)+item.qty);
+   const linked=rulesFor(productBy(item.product)).some(g=>g.settings.options.some(o=>o.use));
+   if(linked){
+     const unavailable=shortage(trial);
+     R('.op-error',dlg).textContent=unavailable?'This combination is unavailable. Check the quantity or select another option.':'';
+     R('.primary',dlg).disabled=unavailable;
+   }else{R('.primary',dlg).disabled=false;R('.op-error',dlg).textContent=''}
    R('#line-preview').textContent=money(priced(item).amount+new FormData(f).getAll('extra').reduce((s,id)=>s+Number(productBy(id).price_cents),0));
  }
  function options(){

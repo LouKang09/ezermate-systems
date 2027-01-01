@@ -105,8 +105,11 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      need(result.rowCount,'This receipt was already refunded',409);
      if(b.restock===true){
        const items=(await db('SELECT product_id,qty,tracked,snapshot FROM ez_sale_items WHERE workspace_id=$1 AND sale_id=$2 ORDER BY product_id',[w,sale])).rows;
-       for(const item of items)for(const part of item.tracked?[{product:item.product_id,qty:1}]:(item.snapshot?.parts||[]))
-         await stock(db,u,s.branch_id,part.product,Number((item.qty*part.qty).toFixed(3)),'RETURN',sale+' · '+reason);
+       for(const item of items){
+         const usage=item.snapshot?.usage??(item.tracked?[{product:item.product_id,qty:1}]:(item.snapshot?.parts||[]))
+           .map(x=>({product:x.product,qty:Number((item.qty*x.qty).toFixed(3))}));
+         for(const part of usage)await stock(db,u,s.branch_id,part.product,part.qty,'RETURN',sale+' · '+reason);
+       }
        await restoreSaleLots(db,u,s.branch_id,sale);
      }
      if(s.member_id)await db('UPDATE ez_members SET points=points-$3+$4 WHERE workspace_id=$1 AND id=$2',[w,s.member_id,s.earned,s.redeemed]);
@@ -269,9 +272,9 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
      admin(u);
      return (await q(`WITH demand AS (
         SELECT t.branch_id,COALESCE((part->>'product')::uuid,i.product_id) product_id,
-          SUM(i.qty*COALESCE((part->>'qty')::numeric,1)) sold FROM ez_sales t
+          SUM(CASE WHEN i.snapshot ? 'usage' THEN (part->>'qty')::numeric ELSE i.qty*COALESCE((part->>'qty')::numeric,1) END) sold FROM ez_sales t
         JOIN ez_sale_items i ON i.workspace_id=t.workspace_id AND i.sale_id=t.id
-        LEFT JOIN LATERAL jsonb_array_elements(i.snapshot->'parts') part ON true
+        LEFT JOIN LATERAL jsonb_array_elements(COALESCE(i.snapshot->'usage',i.snapshot->'parts')) part ON true
         LEFT JOIN ez_returns r ON r.workspace_id=t.workspace_id AND r.sale_id=t.id
         WHERE t.workspace_id=$1 AND t.created_at>=now()-interval '28 days' AND r.sale_id IS NULL
         GROUP BY 1,2

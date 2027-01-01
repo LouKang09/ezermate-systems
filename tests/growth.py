@@ -2,7 +2,7 @@
 import json, os, uuid, subprocess
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from hardware import origin, headers, password, owner, cashier, setup, finish_guide
 
 today=datetime.now(timezone(timedelta(hours=8))).date()
@@ -144,7 +144,7 @@ with sync_playwright() as p:
         if name=='store':
             find('#gr-store textarea').fill('Collect from the counter')
             find('#gr-store .primary').click()
-            page.wait_for_function("document.querySelector('#toast').textContent==='Saved'")
+            expect(find('#toast')).to_have_text('Saved')
             assert api(public,ctx=visitor)['intro']=='Collect from the counter'
         elif name=='lots':
             find('[data-growth=add]').click()
@@ -159,7 +159,7 @@ with sync_playwright() as p:
         elif name=='delivery':
             find('#gr-report [name=frequency]').select_option('off')
             find('#gr-report .primary').click()
-            page.wait_for_function("document.querySelector('#toast').textContent==='Saved'")
+            expect(find('#toast')).to_have_text('Saved')
             assert api('growth/mail')['schedule'] is None
         elif name=='health':
             find('#branch-select').select_option(br)

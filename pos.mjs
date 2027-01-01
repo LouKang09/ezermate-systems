@@ -2,7 +2,7 @@ import {growth} from './growth.mjs';
 import {expiredQty} from './lots.mjs';
 import {assistant} from './assistant.mjs';
 import {operations,sendStockDigest} from './operations.mjs';
-import {receiptLines,validArtwork} from './merchandise.mjs';
+import {receiptLines,validArtwork,priceCatalog} from './merchandise.mjs';
 import {retail} from './retail.mjs';
 import pg from 'pg';
 import {randomUUID,randomBytes,scryptSync,timingSafeEqual,createHash} from 'node:crypto';
@@ -269,11 +269,11 @@ async function scoped(req,res,path){
    const r=await q(`SELECT b.id,
      EXISTS(SELECT FROM ez_users u WHERE u.workspace_id=b.workspace_id AND u.branch_id=b.id AND u.role='CASHIER' AND u.active) AS cashier,
      EXISTS(SELECT FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=b.id
-       WHERE p.workspace_id=b.workspace_id AND p.active AND (NOT p.track_stock OR s.qty>0)) AS sellable
+       WHERE p.workspace_id=b.workspace_id AND p.active AND NOT (p.details @> '{"ingredient":true}') AND (NOT p.track_stock OR s.qty>0)) AS sellable
      FROM ez_branches b WHERE b.workspace_id=$1 AND b.active ORDER BY b.name`,[w]);
    return send(res,200,r.rows);
  }
- if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color,photo FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,p.variant_group,p.extras,p.details,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0)-CASE WHEN $3 THEN 0 ELSE '+expiredQty+' END AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows,rules:await register.rules(w,u.role==='CASHIER')})}
+ if(path==='/catalog'&&method==='GET'){const br=await branchFor(u,query.get('branch'),true);const [branches,cats,products]=await Promise.all([q('SELECT id,name,address FROM ez_branches WHERE workspace_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY name',[w,u.role==='CASHIER'?u.branch_id:null]),q('SELECT id,name,color,photo FROM ez_categories WHERE workspace_id=$1 ORDER BY name',[w]),q('SELECT p.id,p.name,p.sku,p.category_id,p.price_cents,p.track_stock,p.active,p.color,p.variant_group,p.extras,CASE WHEN $3 THEN p.details ELSE p.details - \'pack\' - \'extraCost\' END AS details,CASE WHEN $3 THEN p.cost_cents ELSE NULL END AS cost_cents,COALESCE(s.qty,0)-CASE WHEN $3 THEN 0 ELSE '+expiredQty+' END AS stock,COALESCE(s.low_threshold,0) AS low_threshold FROM ez_products p LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.product_id=p.id AND s.branch_id=$2 WHERE p.workspace_id=$1 AND ($3 OR p.active) ORDER BY p.name',[w,br,u.role!=='CASHIER'])]);if(u.role!=='CASHIER')priceCatalog(products.rows);return send(res,200,{branches:branches.rows,categories:cats.rows,products:products.rows,rules:await register.rules(w,u.role==='CASHIER')})}
  if(path==='/branches'&&method==='POST'){admin(u);
    await tx(async db=>{
      const current=(await db('SELECT status FROM ez_workspaces WHERE id=$1 FOR UPDATE',[w])).rows[0];

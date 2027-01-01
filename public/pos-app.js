@@ -124,7 +124,7 @@ function setupGuide(states){
  const steps=[
    ['Create a branch','branches',!!state],
    ['Add a category','catalog',!!cat.categories.length],
-   ['Add an active product','catalog',cat.products.some(p=>p.active)],
+   ['Add an active product','catalog',cat.products.some(p=>p.active&&!p.details.ingredient)],
    ['Add opening stock for tracked items','inventory',!!state?.sellable],
    ['Assign a cashier','users',!!state?.cashier]
  ];

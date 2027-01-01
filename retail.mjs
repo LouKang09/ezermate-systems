@@ -1,6 +1,6 @@
 import {expiredQty,consume,changeLots,restoreSaleLots} from './lots.mjs';
 import {settlePickup} from './pickup.mjs';
-import {merchandise,allocate} from './merchandise.mjs';
+import {merchandise,allocate,inventoryRateSQL} from './merchandise.mjs';
 import {insights} from './insights.mjs';
 import {randomUUID} from 'node:crypto';
 
@@ -238,7 +238,7 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
        return {ok:true};
      }
      const items=itemsOf(b.items);
-     const active=await db('SELECT id FROM ez_products WHERE workspace_id=$1 AND active AND id=ANY($2::uuid[])',[w,items.map(i=>i.product)]);
+     const active=await db(`SELECT id FROM ez_products WHERE workspace_id=$1 AND active AND NOT (details @> '{"ingredient":true}') AND id=ANY($2::uuid[])`,[w,items.map(i=>i.product)]);
      need(active.rowCount===items.length,'Item unavailable',409);
      const params=[w,key,u.id,br,str(b.label,80),JSON.stringify(items)];
      if(b.update){
@@ -277,7 +277,7 @@ export function retail({q,tx,need,id,str,integer,admin,branchFor,color}){
         GROUP BY 1,2
       )
       SELECT b.id branch_id,b.name branch,p.id,p.sku,p.name,COALESCE(p.details->>'unit','each') AS unit,COALESCE(s.qty,0)-${expiredQty} stock,COALESCE(d.sold,0) sold,
-      COALESCE(s.low_threshold,0) low_threshold,p.cost_cents FROM ez_products p
+      COALESCE(s.low_threshold,0) low_threshold,${inventoryRateSQL} AS cost_cents FROM ez_products p
       JOIN ez_branches b ON b.workspace_id=p.workspace_id AND b.active
       LEFT JOIN ez_stock s ON s.workspace_id=p.workspace_id AND s.branch_id=b.id AND s.product_id=p.id
       LEFT JOIN demand d ON d.branch_id=b.id AND d.product_id=p.id

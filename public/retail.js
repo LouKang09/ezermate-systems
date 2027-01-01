@@ -63,7 +63,7 @@ function cartItem(key,qty){
 const rowsOfCart=()=>[...cart].map(([k,n])=>cartItem(k,n));
 function priced(i){
  const p=productBy(i.product),mods=[],groups=rulesFor(p);
- let invalid=!p?.active||(p?.details.variable&&!i.price);
+ let invalid=!p?.active||p.details.ingredient||(p?.details.variable&&!i.price);
  for(const c of i.choices){
    const group=groups.find(x=>x.id===c.id&&x.revision===c.revision),opt=group?.settings.options[c.index];
    if(!opt)invalid=true;else mods.push({...opt,group:group.name});
@@ -112,6 +112,7 @@ function increment(key,by){
  cart=next;commitEdit();
 }
 function noStock(p){
+ if(p.details.ingredient)return false;
  if(p.details.recipe?.length){
    const trial=new Map(cart);trial.set(p.id+'_',(trial.get(p.id+'_')||0)+1);return shortage(trial);
  }
@@ -120,9 +121,9 @@ function noStock(p){
 const qtyFor=id=>Number([...cart].reduce((sum,[key,n])=>key.startsWith(id+'_')?sum+n:sum,0).toFixed(3));
 const sellPrice=p=>p.details.variable?'Price at sale':money(p.price_cents)+(p.details.unit&&p.details.unit!=='each'?' / '+p.details.unit:'');
 function selectItem(key,exact=false,weight=""){
- const p=productBy(key);if(!p)return;
- const variants=exact||!p.variant_group?[p]:cat.products.filter(a=>a.active&&a.variant_group===p.variant_group&&a.category_id===p.category_id);
- const extrasOf=a=>(a.extras||[]).map(productBy).filter(x=>x?.active&&!x.details.variable&&!rulesFor(x).length&&(x.details.unit||'each')==='each');
+ const p=productBy(key);if(!p?.active||p.details.ingredient)return;
+ const variants=exact||!p.variant_group?[p]:cat.products.filter(a=>a.active&&!a.details.ingredient&&a.variant_group===p.variant_group&&a.category_id===p.category_id);
+ const extrasOf=a=>(a.extras||[]).map(productBy).filter(x=>x?.active&&!x.details.ingredient&&!x.details.variable&&!rulesFor(x).length&&(x.details.unit||'each')==='each');
  if(variants.length===1&&!extrasOf(p).length&&!p.details.variable&&!rulesFor(p).length&&(p.details.unit||'each')==='each'&&!p.details.description)return addLines([{product:key,qty:1,choices:[]}]);
  const choices=variants.map(a=>`<label class="pick"><input type="radio" name="sku" value="${a.id}" ${noStock(a)?'disabled':''} required>
  <span>${esc(a.name)}<small>${esc(a.sku)} · ${a.track_stock?Number(a.stock)+' available':'Untracked'}</small></span><b>${sellPrice(a)}</b></label>`).join('');
@@ -160,7 +161,7 @@ function tileList(){
  const entries=new Map();
  const term=search.trim().toLowerCase();
  for(const p of cat.products){
-   if(!p.active)continue;
+   if(!p.active||p.details.ingredient)continue;
    if(term?![p.sku,p.name,p.variant_group,p.details.barcode].some(v=>v?.toLowerCase().includes(term)):filter&&filter!==p.category_id)continue;
    const key=p.variant_group?p.category_id+':'+p.variant_group:p.id;
    if(!entries.has(key))entries.set(key,[]);
@@ -171,7 +172,7 @@ function tileList(){
    const category=cat.categories.find(a=>a.id===p.category_id);
    const disabled=list.every(noStock);
    const price=Math.min(...list.map(a=>Number(a.price_cents)));
-   const stock=disabled?'Unavailable':user.preferences.low&&list.some(x=>x.track_stock&&+x.stock<=+x.low_threshold)?'Low stock · '+Number(p.stock):list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Bundle':'Stock not tracked';
+   const stock=disabled?'Unavailable':user.preferences.low&&list.some(x=>x.track_stock&&+x.stock<=+x.low_threshold)?'Low stock · '+Number(p.stock):list.length>1?list.length+' variants':p.track_stock?Number(p.stock)+(p.details.unit&&p.details.unit!=='each'?' '+p.details.unit:'')+' in stock':p.details.recipe?.length?'Recipe':'Stock not tracked';
    return `<button class="tile merch" aria-pressed="${qty>0}" data-choose="${p.id}" style="--item:${esc(p.color)}" ${disabled?'disabled':''}>
      <span class="item-group">${esc(category?.name)}${qty?`<strong>${qty}</strong>`:''}</span>
      ${thumb(p.details,p.color)}<b title="${esc(p.details.description)}">${esc(list.length>1?p.variant_group:p.name)}</b>
@@ -205,7 +206,7 @@ function renderPos(){
  <div id="connection-note" hidden></div>
  <div class="register-layout">
  <section class="shop"><input type="search" id="product-search" aria-label="Search products or scan SKU" placeholder="Find an item or scan a SKU" value="${esc(search)}" autocomplete="off">
- <div class="categories">${[{id:'',name:'All items'},...cat.categories].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${c.photo?thumb(c,c.color):""}${esc(c.name)}</button>`).join('')}</div>
+ <div class="categories">${[{id:'',name:'All items'},...cat.categories.filter(c=>cat.products.some(p=>p.active&&!p.details.ingredient&&p.category_id===c.id))].map(c=>`<button data-category="${c.id}" class="${filter===c.id?'active':''}">${c.photo?thumb(c,c.color):""}${esc(c.name)}</button>`).join('')}</div>
  ${prefs.warn&&cat.products.some(noStock)?'<details><summary>Unavailable items · '+cat.products.filter(noStock).length+'</summary>'+cat.products.filter(noStock).map(x=>esc(x.name)).join(', ')+'</details>':''}
  <div id="merch" class="tiles">${tileList()}</div></section>
  <section class="card register-ticket" id="current-ticket">
@@ -577,7 +578,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
  if(e.target.id!=='product-search'||e.key!=='Enter'||submitting)return;
  e.preventDefault();
- const match=cat.products.find(p=>p.active&&(p.sku===e.target.value.trim()||p.details.barcode&&p.details.barcode===e.target.value.trim()));
+ const match=cat.products.find(p=>p.active&&!p.details.ingredient&&(p.sku===e.target.value.trim()||p.details.barcode&&p.details.barcode===e.target.value.trim()));
  if(!match)return scanWeight(e.target.value.trim());
  try{
    search='';filter='';selectItem(match.id,true);

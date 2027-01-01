@@ -168,12 +168,12 @@ function documentDialog(x,supplier){
 function valuePanel(el,data){
  const totals=[0,0,0],cols=['Branch','SKU','Product','On hand','Cost (PHP)','Retail (PHP)','Potential profit (PHP)'];
  const rows=data.map(p=>{
-  const item=productBy(p.id),cost=Math.round(p.stock*p.cost_cents),retail=item.details.variable?null:Math.round(p.stock*item.price_cents);
+  const item=productBy(p.id),cost=Math.round(p.stock*p.cost_cents),retail=item.details.variable||item.details.ingredient?null:Math.round(p.stock*item.price_cents);
   const values=[cost,retail,retail===null?null:Math.round(retail/(1+(item.details.rate||0)/10000))-cost];
   return [p.branch,p.sku,p.name,+p.stock,...values.map((n,i)=>{if(n===null)return '—';totals[i]+=n;return (n/100).toFixed(2)})];
  });
  el.innerHTML=`<div class="metrics">${['Stock at cost','Retail value','Potential gross profit'].map((k,i)=>cell(k,money(totals[i]))).join('')}</div>
- <section class="card"><div class="section-line"><h2>Stock valuation</h2><button>Export CSV</button></div><p class="small muted">Active on-hand items at current catalog cost. Variable prices are excluded from retail and profit. Profit excludes included tax and assumes full-price sales.</p>
+ <section class="card"><div class="section-line"><h2>Stock valuation</h2><button>Export CSV</button></div><p class="small muted">Active on-hand items at current catalog cost. Retail value and potential profit exclude stock-only ingredients and variable-price items. Profit excludes included tax and assumes full-price sales.</p>
  ${table(cols,rows.map(r=>r.map(esc)))}</section>`;
  R('button',el).onclick=()=>downloadRows([cols,...rows],'valuation.csv');
 }

@@ -25,7 +25,7 @@ function scanWeight(raw){
  if(!user.preferences.weight||!/^2\d{12}$/.test(raw))return toast('No exact SKU found');
  if([...raw].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10)return toast('Invalid EAN-13 check digit');
  const sku=raw.slice(2,7),grams=+raw.slice(7,12);
- const p=cat.products.find(x=>x.active&&(x.sku===sku||x.details.barcode===sku));
+ const p=cat.products.find(x=>x.active&&!x.details.ingredient&&(x.sku===sku||x.details.barcode===sku));
  if(!p||!['kg','g'].includes(p.details.unit)||!grams)return toast('Use a valid weight and a five-digit kg or g item code');
  search='';filter='';selectItem(p.id,true,p.details.unit==='kg'?grams/1000:grams);
 }

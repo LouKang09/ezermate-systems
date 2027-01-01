@@ -1,3 +1,4 @@
+import {stockRate} from './merchandise.mjs';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 
@@ -120,7 +121,7 @@ export function assistant({localAnswer,q,tx,need,str,id,integer,active,tierOf,re
      const price=integer(item.price,1),parts=[];
      need(Array.isArray(item.recipe)&&item.recipe.length<=15,'Check the recipe.');
      for(const part of item.recipe){
-       const matches=(await db(`SELECT id,name,cost_cents,coalesce(details->>'unit','each') unit FROM ez_products
+       const matches=(await db(`SELECT id,name,cost_cents,details,coalesce(details->>'unit','each') unit FROM ez_products
          WHERE workspace_id=$1 AND active AND track_stock AND (lower(name)=lower($2) OR lower(sku)=lower($2))`,[w,str(part.name)])).rows;
        need(matches.length===1,'Use a unique, existing, stock-tracked ingredient name or SKU for '+part.name+'.');
        const p=matches[0],ratio=part.unit===p.unit?1:({'g:kg':.001,'kg:g':1000,'ml:L':.001,'L:ml':1000})[part.unit+':'+p.unit];
@@ -128,7 +129,7 @@ export function assistant({localAnswer,q,tx,need,str,id,integer,active,tierOf,re
        need(Number.isFinite(part.qty)&&qty>0&&qty<=9999&&Math.abs(raw-qty)<1e-9&&(p.unit!=='each'||Number.isInteger(qty)),
          'Use '+p.unit+' for '+p.name+' with a valid stock quantity.');
        need(!parts.some(x=>x.product===p.id),'Combine repeated ingredients.');
-       parts.push({product:p.id,name:p.name,qty,unit:p.unit,unitCost:+p.cost_cents});
+       parts.push({product:p.id,name:p.name,qty,unit:p.unit,unitCost:stockRate(p)});
      }
      const cost=parts.length?Math.round(parts.reduce((t,p)=>t+p.unitCost*p.qty,0)):item.cost;
      need(cost!==null,'Include the item cost or its tracked ingredients.');

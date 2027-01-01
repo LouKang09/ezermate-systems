@@ -7,12 +7,86 @@ const box=(name,label,value='',type='text',attrs='')=>`<label>${label}<input typ
 const tick=(name,label,checked=false,value='on')=>`<label class="check"><input type="checkbox" name="${name}" value="${esc(value)}" ${checked?'checked':''}>${esc(label)}</label>`;
 const cashBox=(name,label,value='',attrs='')=>box(name,label,value,'number','min="0" step=".01" inputmode="decimal" '+attrs);
 const thumb=(d,color)=>d.photo?`<img class="product-img" alt="" src="${esc(d.photo)}">`:`<i class="item-shape ${d.shape||'square'}" style="--item:${esc(color)}"></i>`;
-const itemCost=p=>p.details.recipe?.length?Math.round(p.details.recipe.reduce((s,r)=>s+r.qty*Number(productBy(r.product)?.cost_cents||0),0)):Number(p.cost_cents);
+// Purchases can be entered in retail pack units. Stock stays in kg, L or pieces.
+const ingredientRate=p=>p?.details.pack?p.details.pack.price/p.details.pack.size:Number(p?.cost_cents||0);
+const measureUnit=u=>({kg:'g',L:'ml'})[u]||u;
+const measureFactor=(stock,portion)=>stock===portion?1:stock==='kg'||stock==='L'?1000:.001;
+const measured=n=>Number(n.toFixed(6));
+function editIngredient(p,insert){
+ const d=p?.details||{},pack=d.pack,unit=d.unit||'kg';
+ const measure=pack?.measure||unit;
+ let sku=p?.sku;
+ if(!sku){let i=1;do{sku='ING-'+String(i++).padStart(4,'0')}while(cat.products.some(x=>x.sku===sku||x.details.barcode===sku)||R('#item-editor [name=sku]')?.value===sku)}
+ const dlg=retailDialog(p?'Edit ingredient':'Add ingredient',`
+ <p class="muted small">Stock only · hidden at checkout. Save once and reuse in any recipe.</p>
+ ${box('name','Ingredient name',p?.name,'text','required maxlength="120" placeholder="e.g. Espresso beans"')}
+ <div class="editor-grid">${box('sku','SKU',sku,'text','required maxlength="80"')}
+ <label>Category<select name="category">${opt(cat.categories,p?.category_id,cat.categories.some(c=>c.name==='Ingredients')?'':'Ingredients (create)')}</select></label></div>
+ <div class="editor-grid">${box('size','Quantity per pack',pack?measured(pack.size*measureFactor(unit,measure)):1,'number','required min=".001" step=".001"')}
+ <label>Pack unit<select name="measure">${optionList({kg:'Kilograms',g:'Grams',L:'Liters',ml:'Milliliters',each:'Pieces',m:'Meters'},measure)}</select></label></div>
+ ${cashBox('packPrice','Cost of one pack (PHP)',pack?pack.price/100:'','required placeholder="Enter purchase cost"')}
+ <div class="recipe-totals"><div class="bill-row"><span>Inventory cost</span><strong id="pack-rate"></strong></div>
+ <span id="pack-help" class="small muted"></span></div>
+ ${p?tick('active','Active in inventory',p.active):''}
+ ${insert?'<small class="muted">Saving adds this ingredient to inventory even if you cancel the recipe.</small>':''}`,async b=>{
+   const {stock,size}=normalized();
+   const value=await api('/products',p?'PATCH':'POST',{id:p?.id,category:b.category,sku:b.sku,name:b.name,price:0,track:true,active:!p||!!b.active,color:p?.color||'#167968',
+    details:{...d,ingredient:true,unit:stock,pack:{price:cents(b.packPrice),size,measure:b.measure}}});
+   if(insert){await loadCatalog();if(view==='catalog')insert(value.id)}
+   else await reload();
+   toast('Ingredient saved');
+ },'Save ingredient');
+ const form=R('form',dlg),el=form.elements;
+ if(!p)el.category.value=cat.categories.find(c=>c.name==='Ingredients')?.id||'';
+ function normalized(){
+   const u=el.measure.value,stock=({g:'kg',ml:'L'})[u]||u;
+   return {stock,size:measured(Number(el.size.value)/measureFactor(stock,u))};
+ }
+ function preview(){
+   const {stock,size}=normalized(),pieces=stock==='each',whole=pieces||stock!==el.measure.value;
+   el.size.min=el.size.step=whole?'1':'.001';
+   el.size.max=9999*measureFactor(stock,el.measure.value);
+   R('#pack-rate',dlg).textContent=size>0&&el.packPrice.value!==''?money(cents(el.packPrice.value)/size)+' / '+stock:'—';
+   R('#pack-help',dlg).textContent='Record stock in '+stock+' under Inventory. '+(size>0?'One pack adds '+size+' '+stock+'.':'');
+ }
+ form.oninput=form.onchange=preview;preview();
+}
+
+function portionOptions(stock){
+ const pair={kg:['g','kg'],g:['g','kg'],L:['ml','L'],ml:['ml','L']}[stock]||[stock];
+ return Object.fromEntries(pair.map(u=>[u,u==='each'?'pcs':u]));
+}
+function recipeRow(components,o={}){
+ const stock=productBy(o.product)?.details.unit||'each',u=measureUnit(stock);
+ return `<div class="part-row" data-stock="${stock}">
+ <label>Ingredient<select name="component" required>${opt(components,o.product,'Choose tracked item')}</select></label>
+ ${box('partQty','Per item',o.qty?measured(o.qty*measureFactor(stock,u)):'','number','required placeholder="Qty"')}
+ <label>Unit<select name="portion">${optionList(portionOptions(stock),u)}</select></label>
+ <button type="button" data-remove aria-label="Remove ingredient">×</button>
+ <div class="part-sub"><span></span><strong></strong></div></div>`;
+}
+function readPortion(row){
+ const p=productBy(R('[name=component]',row).value),unit=R('[name=portion]',row),field=R('[name=partQty]',row);
+ const stock=p?.details.unit||'each';
+ if(row.dataset.stock!==stock){
+   unit.innerHTML=optionList(portionOptions(stock),measureUnit(stock));row.dataset.stock=stock;
+ }
+ const factor=measureFactor(stock,unit.value);
+ field.step=field.min=stock==='each'?'1':String(.001*factor);
+ field.max=String(9999*factor);
+ const qty=measured(Number(field.value)/factor),rate=ingredientRate(p),pack=p?.details.pack;
+ R('.part-sub span',row).textContent=p?(pack?money(pack.price)+' / '+measured(pack.size*measureFactor(stock,pack.measure||stock))+' '+(stock==='each'?'pcs':pack.measure||stock):money(rate)+' / '+stock)+(rate?'':' · Check zero cost'):'';
+ R('.part-sub strong',row).textContent=p?money(qty*rate):'';
+ return {product:p?.id,qty};
+}
+
+
+const itemCost=p=>Number(p.cost_cents);
 const marginPct=(price,cost,rate=0)=>price?((1/(1+rate/10000)-cost/price)*100).toFixed(1)+'%':'—';
 const itemMargin=p=>p.details.variable?'—':marginPct(Number(p.price_cents),itemCost(p),p.details.rate);
 const categoryName=p=>cat.categories.find(c=>c.id===p.category_id)?.name||'';
 const rulesFor=p=>(p?.details?.modifiers||[]).map(k=>cat.rules.find(r=>r.id===k&&r.active)).filter(Boolean);
-const statusOf=p=>!p.active?'Archived':!p.track_stock?p.details.recipe?.length?'Bundle':'Untracked':p.onHand<=0?'Empty':p.low?(branch?'Low':'Low · '+p.alertCount+(p.alertCount===1?' branch':' branches')):'In stock';
+const statusOf=p=>!p.active?'Archived':!p.track_stock?p.details.recipe?.length?'Recipe':'Untracked':p.onHand<=0?'Empty':p.low?(branch?'Low':'Low · '+p.alertCount+(p.alertCount===1?' branch':' branches')):'In stock';
 const newList=()=>({tab:'list',term:'',category:'',filter:'',page:0,size:10,sort:'name',desc:false,selected:new Set()});
 let libraryState=newList();
 const fileTabs=(values,current,attr)=>`<div class="studio-tabs">${Object.entries(values).map(([k,v])=>`<button type="button" data-${attr}="${k}" aria-pressed="${current===k}">${v}</button>`).join('')}</div>`;
@@ -24,7 +98,7 @@ function catalogView(){
  const s=libraryState,tab=s.tab,list=tab==='list',category=tab==='categories';
  const noun=list?'item':category?'category':tab;
  const help={list:'Manage prices, availability and how items appear at the counter.',categories:'Organize the register and compare sales by category.',modifier:'Build reusable choices like sweetness or extra toppings. Assign them when editing an item.',discount:'Set up ticket offers. Each cashier’s discount limit still applies.'};
- const actions=`<div class="op-tools">${list?actionBtn('import','Import CSV')+actionBtn('export','Export CSV'):''}${actionBtn('new','+ Add '+noun,'class="primary"')}</div>`;
+ const actions=`<div class="op-tools">${list?actionBtn('import','Import CSV')+actionBtn('export','Export CSV')+actionBtn('ingredient','+ Add ingredient'):''}${actionBtn('new','+ Add '+noun,'class="primary"')}</div>`;
  content().innerHTML=page('Items',help[tab],actions)+fileTabs(catalogTabs,tab,'item-tab')+'<div id="item-space" class="studio"></div>';
  const body=R('#item-space');
  if(!list){
@@ -36,18 +110,18 @@ function catalogView(){
      return `<section class="card rule-card"><div class="section-line"><h2>${category?thumb(r,r.color):''}${esc(r.name)}</h2>
        ${!category?'<span class="pill '+(!r.active?'bad':'')+'">'+(r.active?'Enabled':'Paused')+'</span>':''}</div>
        <p class="muted">${esc(desc)}</p>${tab==='modifier'?d.options.map(o=>`<div class="bill-row"><span>${esc(o.name)}</span><b>${o.price?'+'+money(o.price):'Free'}</b></div>`).join(''):''}
-       <div class="op-tools">${actionBtn('edit','Edit','data-id="'+r.id+'"')}${category?actionBtn('browse','View items','data-id="'+r.id+'"'):''}</div></section>`;
+       <div class="op-tools">${actionBtn('edit','Edit','data-id="'+r.id+'"')}${category?actionBtn('browse','View items','data-id="'+r.id+'"')+actionBtn('in-category','+ Add item','data-id="'+r.id+'"'):''}</div></section>`;
    }).join('')}</div>`+(data.length?'':`<section class="card studio-empty"><h2>Add your first ${noun}</h2><p>${help[tab]}</p>${actionBtn('new','+ Add '+noun,'class="primary"')}</section>`);
    return;
  }
- const products=cat.products,live=products.filter(x=>x.active);
+ const products=cat.products,live=products.filter(x=>x.active&&!x.details.ingredient);
  s.selected=new Set();
  body.innerHTML=`<div class="metrics">${cell('On sale',live.length,products.length+' items in your catalog')}
- ${cell('Low or empty',live.filter(x=>x.low).length,branch?'Selected branch':'At one or more branches')}
+ ${cell('Low or empty',products.filter(x=>x.active&&x.low).length,branch?'Selected branch':'At one or more branches')}
  ${cell('Below cost',live.filter(x=>!x.details.variable&&Number(x.price_cents)/(1+(x.details.rate||0)/10000)<itemCost(x)).length,'At current unit costs')}</div>
  <section class="card"><div class="studio-tools"><input type="search" id="catalog-filter" placeholder="Name, SKU, barcode or group" aria-label="Search catalog" value="${esc(s.term)}">
  <select id="item-category" aria-label="Category">${opt(cat.categories,s.category,'All categories')}</select>
- <select id="item-status" aria-label="Stock and status">${optionList({'':'Any status',active:'On sale',low:'Low or empty',empty:'Out of stock',negative:'Below cost',archived:'Archived'},s.filter)}</select></div>
+ <select id="item-status" aria-label="Stock and status">${optionList({'':'Any status',active:'On sale',ingredient:'Ingredients only',recipe:'Recipes',low:'Low or empty',empty:'Out of stock',negative:'Below cost',archived:'Archived'},s.filter)}</select></div>
  <div id="bulk-items"></div><div id="item-results"></div></section>`;
  R('#catalog-filter').oninput=e=>{s.term=e.target.value;s.page=0;showItems()};
  R('#item-category').onchange=e=>{s.category=e.target.value;s.page=0;showItems()};
@@ -58,7 +132,7 @@ function filteredItems(){
  const s=libraryState;
  const value=p=>({name:p.name,sku:p.sku,category:categoryName(p),price:+p.price_cents,cost:itemCost(p),margin:parseFloat(itemMargin(p))||0,stock:p.onHand})[s.sort];
  return cat.products.filter(p=>!s.category||s.category===p.category_id).filter(p=>!s.term||[p.name,p.sku,p.details.barcode,p.variant_group].some(t=>t?.toLowerCase().includes(s.term.toLowerCase().trim())))
-  .filter(p=>!s.filter||({active:p.active,low:p.low,empty:p.track_stock&&p.onHand<=0,archived:!p.active,negative:parseFloat(itemMargin(p))<0})[s.filter])
+  .filter(p=>!s.filter||({active:p.active&&!p.details.ingredient,ingredient:p.details.ingredient,recipe:p.details.recipe?.length,low:p.low,empty:p.track_stock&&p.onHand<=0,archived:!p.active,negative:parseFloat(itemMargin(p))<0})[s.filter])
   .sort((x,y)=>(s.desc?-1:1)*(typeof value(x)==='number'?value(x)-value(y):String(value(x)).localeCompare(String(value(y)),'en',{numeric:true})));
 }
 function showItems(){
@@ -68,7 +142,7 @@ function showItems(){
  const head=Object.entries({name:'Item',sku:'SKU',category:'Category',price:'Price',cost:'Cost',margin:'Margin',stock:'On hand'}).map(([k,label])=>`<button class="studio-sort" data-sort-item="${k}">${label} ${s.sort===k?s.desc?'↓':'↑':''}</button>`);
  R('#item-results').innerHTML=items.length?studioTable(['<input type="checkbox" aria-label="Select this page" id="check-page">',...head,'Status',''],items.map(p=>[
   `<input type="checkbox" aria-label="Select ${esc(p.name)}" data-mark="${p.id}" ${s.selected.has(p.id)?'checked':''}>`,
-  `<div class="item-label">${thumb(p.details,p.color)}<b>${esc(p.name)}<small>${esc(p.variant_group)}</small></b></div>`,esc(p.sku),esc(categoryName(p)),p.details.variable?'At sale':money(p.price_cents),money(itemCost(p)),
+  `<div class="item-label">${thumb(p.details,p.color)}<b>${esc(p.name)}<small>${esc(p.details.ingredient?'Ingredient · stock only':p.variant_group)}</small></b></div>`,esc(p.sku),esc(categoryName(p)),p.details.ingredient?'—':p.details.variable?'At sale':money(p.price_cents),money(itemCost(p)),
   `<b class="${parseFloat(itemMargin(p))<0?'loss':''}">${itemMargin(p)}</b>`,p.track_stock?p.onHand+' '+(p.details.unit||'each'):'—',`<span class="pill ${p.low||!p.active?'bad':''}">${statusOf(p)}</span>`,
   actionBtn('edit','Edit','data-id="'+p.id+'"')]))+pager(s,rows.length,'items'):empty(cat.products.length?'No matches. Change your filters.':'Your catalog is ready. Start by adding an item.');
  const update=()=>{
@@ -86,7 +160,7 @@ function showItems(){
 function editRule(id){
  const tab=libraryState.tab,category=tab==='categories',modifier=tab==='modifier',r=(category?cat.categories:cat.rules).find(x=>x.id===id),d=r?.settings||{};
  const option=o=>`<div class="choice-row">${box('choice','Option',o.name,'text','required maxlength="60"')}${cashBox('price','Add ₱',(o.price||0)/100,'required')}${cashBox('cost','Cost ₱',(o.cost||0)/100,'required')}<div class="move-choice"><button type="button" aria-label="Move up" data-up>↑</button><button type="button" aria-label="Move down" data-down>↓</button><button type="button" aria-label="Remove option" data-remove>×</button></div></div>`;
- const body=box('name','Name',r?.name,'text','required maxlength="80"')+(category?box('color','Category color',r?.color||'#176cbd','color')+categoryPalette()+artPicker('category'):
+ const body=box('name','Name',r?.name,'text','required maxlength="80"')+(category?box('color','Category color',r?.color||'#176cbd','color')+categoryPalette()+artPicker('category')+(r?'':tick('addFirst','Add an item after saving')):
   tick('active','Enabled',r?.active!==false)+(modifier?`<div class="op-tools">${tick('required','Require a choice',d.required)}${tick('multiple','Allow multiple options',d.multiple)}</div>
   <div id="option-set">${(d.options||[{},{}]).map(option).join('')}</div><button type="button" id="append-option">+ Add option</button>
   <p class="small muted">Option price and cost apply per unit. Use tracked add-ons for items with their own stock.</p>`:
@@ -99,7 +173,12 @@ function editRule(id){
    if(f.querySelector('[data-working]'))throw Error('Wait for the image to finish.');
    const payload=category?{name:b.name,color:b.color,id,photo:categoryArt()}:{id,kind:tab,revision:r?.revision,name:b.name,active:!!b.active,required:!!b.required,multiple:!!b.multiple,options,type:b.type,restricted:!!b.restricted,value:b.value===''?null:b.type==='percent'?Number(b.value):cents(b.value),minimum:cents(b.minimum),start:b.start,end:b.end};
    await api(category?'/categories':'/rules',r?'PATCH':'POST',payload);
-   await reload();toast('Saved '+b.name);
+   if(category&&b.addFirst){
+     await loadCatalog();
+     libraryState={...newList(),category:cat.categories.find(c=>c.name===b.name.trim())?.id||''};
+     editItem();
+   }else await reload();
+   toast('Saved '+b.name);
  });
  const categoryArt=category?bindArtwork(dlg,'category',r?.photo,R('[name=name]',dlg)):null;
  if(modifier){
@@ -117,13 +196,15 @@ function editRule(id){
  }
 }
 function editItem(key,copy=false){
- const original=productBy(key),p=copy?{...original,sku:'',name:'',details:{...original.details,barcode:''}}:original,d=p?.details||{},sku=()=>{let n=10001;while(cat.products.some(x=>x.sku===String(n)||x.details.barcode===String(n)))n++;return String(n)};
+ const original=productBy(key);
+ if(original?.details.ingredient)return editIngredient(original);
+ const p=copy?{...original,sku:'',name:'',details:{...original.details,barcode:''}}:original,d=p?.details||{},sku=()=>{let n=10001;while(cat.products.some(x=>x.sku===String(n)||x.details.barcode===String(n)))n++;return String(n)};
  if(copy){key=undefined;p.sku=sku()}
  let photo=d.photo||'';
- const components=cat.products.filter(x=>x.id!==key&&x.track_stock).map(x=>({...x,name:x.name+' · '+(x.details.unit||'each')}));
- const part=(o={})=>`<div class="part-row"><label>Component<select name="component" required>${opt(components,o.product,'Choose an item')}</select></label>${box('partQty','Per bundle',o.qty||1,'number','required min=".001" max="9999" step=".001"')}<button type="button" data-remove aria-label="Remove component">×</button></div>`;
+ const components=()=>cat.products.filter(x=>x.id!==key&&x.active&&x.track_stock).map(x=>({id:x.id,name:x.name+' · '+x.sku}));
+ const part=o=>recipeRow(components(),o);
  const mods=productRules('modifier');
- const other=cat.products.filter(x=>x.id!==key);
+ const other=cat.products.filter(x=>x.id!==key&&!x.details.ingredient);
  content().innerHTML=page(copy?'Add variant':p?'Edit item':'Add item','Your saved changes apply to all branches.',actionBtn('cancel','Back to items'))+
  `<form id="item-editor"><div class="studio">
  <section class="card"><h2>Item details</h2><div class="editor-grid">
@@ -139,8 +220,20 @@ function editItem(key,copy=false){
  <label>Sell by<select name="unit">${optionList({each:'Piece',kg:'Weight · kg',g:'Weight · g',L:'Volume · L',ml:'Volume · ml',m:'Length · m'},d.unit)}</select></label>
  ${cashBox('price','Price per unit (PHP)',p?p.price_cents/100:'','placeholder="Blank for price at checkout"')}
  ${cashBox('cost','Unit cost (PHP)',p?p.cost_cents/100:0,'required')}
- <label>Inventory<select name="inventory">${optionList({tracked:'Track stock',none:'Do not track',recipe:'Bundle · use components'},d.recipe?.length?'recipe':p&&!p.track_stock?'none':'tracked')}</select></label></div>
- <div id="bundle"><p class="small muted">Each sale uses the listed stock. Cost follows the current component costs.</p><div id="component-list">${(d.recipe||[]).map(part).join('')}</div><button type="button" id="more-parts">+ Add component</button></div>
+ <label>Inventory & costing<select name="inventory">${optionList({tracked:'Track stock',none:'Do not track',recipe:'Recipe / bundle'},d.recipe?.length?'recipe':p&&!p.track_stock?'none':'tracked')}</select></label></div>
+ <small id="recipe-hint" class="muted">Making drinks or food? Choose Recipe / bundle under Inventory & costing to calculate ingredient costs.</small>
+ <div id="bundle">
+ <h3>Recipe per item</h3>
+ <p class="small muted">Enter quantities for one serving. Each sale deducts these amounts from branch stock.</p>
+ <div id="component-list">${(d.recipe||[]).map(part).join('')}</div>
+ <div class="op-tools"><button type="button" id="more-parts">+ Use existing</button><button type="button" id="new-ingredient">+ New ingredient</button></div>
+ ${cashBox('extraCost','Other cost per item (PHP)',(d.extraCost||0)/100,'placeholder="0.00"')}
+ <small class="muted">For prep or packaging without stock tracking. Count each cost once.</small>
+ <div class="recipe-totals" aria-live="polite">
+ <div class="bill-row"><span>Ingredients</span><b id="recipe-parts"></b></div>
+ <div class="bill-row"><span>Total cost per item</span><b id="recipe-total"></b></div>
+ <div class="bill-row"><span>Gross profit before discounts</span><b id="recipe-profit"></b></div>
+ </div></div>
  <details ${d.taxName?'open':''}><summary>Included tax · optional</summary><div class="editor-grid">${box('taxName','Tax label',d.taxName,'text','maxlength="50"')}${cashBox('rate','Rate (%)',(d.rate||0)/100,'max="100"')}</div><p class="small muted">The rate is already included in the entered price. Leave blank if unassigned.</p></details></section>
  <section class="card"><h2>Variants & choices</h2>${box('group','Variant group',p?.variant_group,'text','maxlength="80" placeholder="Group items like small and large"')}
  <p class="small muted">Items in the same group and category share a register tile. Save and add a variant to reuse these settings.</p>
@@ -150,27 +243,53 @@ function editItem(key,copy=false){
  <div class="editor-grid">${box('color','Tile color',p?.color||'#3156cd','color')}<label>Shape<select name="shape">${optionList({square:'Square',circle:'Circle',diamond:'Diamond',hexagon:'Hexagon'},d.shape)}</select></label></div>
  ${artPicker('item')}</section>
  <section class="card"><div role="alert" class="op-error"></div><button class="primary" type="submit">Save item</button>
- <button type="submit" value="variant">Save & add variant</button>${actionBtn('cancel','Cancel')}</section></div></form>`;
+ <button type="submit" value="another">Save & add another</button><button type="submit" value="variant">Save & add variant</button>${actionBtn('cancel','Cancel')}</section></div></form>`;
  const form=R('#item-editor'),el=form.elements,notice=R('.op-error',form);
  if(!cat.categories.length){el.category.value='new';el.newCategory.value='General'}
  if(d.variable)el.price.value='';
- const recipe=()=>[...form.querySelectorAll('.part-row')].map(row=>({product:R('select',row).value,qty:Number(R('input',row).value)}));
+ const recipe=()=>[...form.querySelectorAll('.part-row')].map(readPortion);
+ let manualCost=d.recipe?.length?'0':el.cost.value,manualUnit=el.unit.value;
  function update(){
    const isNew=el.category.value==='new',bundle=el.inventory.value==='recipe';
    el.newCategory.closest('label').hidden=!isNew;el.newCategory.required=isNew;
-   R('#bundle').hidden=!bundle;el.cost.readOnly=bundle;
+   if(!el.cost.readOnly){manualCost=el.cost.value;manualUnit=el.unit.value}
+   R('#recipe-hint').hidden=bundle;R('#bundle').hidden=!bundle;el.cost.readOnly=bundle;
    R('#bundle').querySelectorAll('input,select').forEach(x=>x.disabled=!bundle);
-   if(bundle){el.unit.value='each';el.cost.value=(Math.round(recipe().reduce((sum,r)=>sum+r.qty*Number(productBy(r.product)?.cost_cents||0),0))/100).toFixed(2)}
+   if(bundle){
+     el.unit.value='each';
+     const parts=Math.round(recipe().reduce((sum,r)=>sum+r.qty*ingredientRate(productBy(r.product)),0));
+     const total=parts+cents(el.extraCost.value);
+     el.cost.value=(total/100).toFixed(2);
+     const price=cents(el.price.value),profit=Math.round(price/(1+cents(el.rate.value)/10000))-total;
+     R('#recipe-parts').textContent=money(parts);
+     R('#recipe-total').textContent=money(total);
+     R('#recipe-profit').textContent=el.price.value===''?'Price at sale':money(profit)+' · '+marginPct(price,total,cents(el.rate.value));
+     R('#recipe-profit').classList.toggle('loss',el.price.value!==''&&profit<0);
+   }else if(el.unit.disabled){el.cost.value=manualCost;el.unit.value=manualUnit}
    el.unit.disabled=bundle;
    const price=el.price.value,variable=price==='';
    R('#preview-margin').textContent=variable?'Variable':marginPct(cents(price),cents(el.cost.value),cents(el.rate.value));
+   R('#new-ingredient').disabled=R('#more-parts').disabled=form.querySelectorAll('.part-row').length>=30;
    R('#quick-art').hidden=!isNew;
    R('#tile-preview').innerHTML=`<div class="merch" style="--item:${esc(el.color.value)}">${thumb({photo,shape:el.shape.value},el.color.value)}
     <strong>${esc(el.namedItem('name').value||'Your item')}</strong><span>${variable?'Price at sale':money(cents(price))} / ${el.unit.value}</span></div>`;
  }
  form.oninput=update;
  form.onchange=update;
- R('#more-parts').onclick=()=>{R('#component-list').insertAdjacentHTML('beforeend',part());update()};
+ function addPart(product){
+   if(form.querySelectorAll('.part-row').length>=30){toast('Maximum 30 ingredients per item');return}
+   R('#component-list').insertAdjacentHTML('beforeend',part({product}));update();
+   R('.part-row:last-child '+(product?'input':'select'),form).focus();
+ }
+ R('#more-parts').onclick=()=>addPart();
+ R('#new-ingredient').onclick=()=>editIngredient(null,id=>{
+   if(!form.isConnected)return;
+   const category=el.category.value;
+   el.category.innerHTML=opt(cat.categories,category,'Choose category')+'<option value="new">+ Create category</option>';
+   el.category.value=category;
+   for(const pick of form.querySelectorAll('[name=component]'))pick.innerHTML=opt(components(),pick.value,'Choose tracked item');
+   addPart(id);
+ });
  form.onclick=e=>{if(e.target.hasAttribute('data-remove')){e.target.closest('.part-row').remove();update()}};
  const quickArt=bindArtwork(form,'quick','',el.newCategory);
  bindArtwork(form,'item',photo,el.namedItem('name'),value=>{photo=value;update()});
@@ -182,17 +301,21 @@ function editItem(key,copy=false){
    notice.textContent='';form.working=true;
    try{
      if(variant&&!b.group.trim())throw Error('Enter a shared variant group first.');
-     if(b.inventory==='recipe'&&!recipe().length)throw Error('Choose a component for this bundle.');
+     if(b.inventory==='recipe'){
+       const rows=recipe();
+       if(!rows.length)throw Error('Add at least one ingredient to the recipe.');
+       if(new Set(rows.map(x=>x.product)).size!==rows.length)throw Error('Combine duplicate ingredients in a single row.');
+     }
      if(b.category==='new'){
        await api('/categories','POST',{name:b.newCategory,color:b.color,photo:quickArt()});
        await loadCatalog();b.category=cat.categories.find(x=>x.name===b.newCategory.trim()).id;
        el.category.add(new Option(b.newCategory,b.category));el.category.value=b.category;update();
      }
      const saved=await api('/products',key?'PATCH':'POST',{id:key,category:b.category,sku:b.sku,name:b.name,price:cents(b.price),cost:cents(b.cost),group:b.group,color:b.color,active:!!b.active,track:b.inventory==='tracked',extras:data.getAll('extra'),
-      details:{description:b.description,barcode:b.barcode,unit:b.unit||'each',variable:b.price==='',recipe:b.inventory==='recipe'?recipe():[],photo,shape:b.shape,modifiers:data.getAll('modifier'),taxName:b.taxName,rate:cents(b.rate)}});
+      details:{description:b.description,barcode:b.barcode,unit:b.unit||'each',variable:b.price==='',extraCost:cents(b.extraCost||0),recipe:b.inventory==='recipe'?recipe():[],photo,shape:b.shape,modifiers:data.getAll('modifier'),taxName:b.taxName,rate:cents(b.rate)}});
      libraryState=newList();await loadCatalog();
      if(view!=='catalog')return;
-     if(variant){editItem(saved.id,true)}else await itemLibrary(version);
+     if(variant)editItem(saved.id,true);else if(e.submitter?.value==='another'){libraryState.category=b.category;editItem()}else await itemLibrary(version);
      window.scrollTo(0,0);toast('Item saved');
    }catch(err){notice.textContent=err.message;notice.scrollIntoView({block:'center'})}
    finally{form.working=false}
@@ -255,6 +378,8 @@ document.addEventListener('click',e=>{
  if(a.itemsPage){s.page+=+a.itemsPage;showItems()}
  switch(a.library){
  case 'cancel':catalogView();break;
+ case 'ingredient':editIngredient();break;
+ case 'in-category':libraryState={...newList(),category:a.id};editItem();break;
  case 'new':case 'edit':s.tab==='list'?editItem(a.id):editRule(a.id);break;
  case 'browse':libraryState={...newList(),category:a.id};catalogView();break;
  case 'unmark':s.selected.clear();showItems();break;

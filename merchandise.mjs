@@ -6,6 +6,25 @@ export function validArtwork(image){
   /^\/items\/(banana|billed-cap|bread|bubble-tea|canned-food|chocolate-bar|cookie|croissant|cup-with-straw|egg|glass-of-milk|handbag|hot-beverage|running-shoe|shortcake|socks|sunglasses|t-shirt)\.svg$/.test(image));
 }
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(new Date());
+// Use the actual price paid for a pack. Round once per finished item.
+export const inventoryRateSQL=`COALESCE((p.details->'pack'->>'price')::numeric / NULLIF((p.details->'pack'->>'size')::numeric,0),p.cost_cents)`;
+export function stockRate(p){
+ const pack=p.details?.pack;
+ return pack?pack.price/pack.size:Number(p.cost_cents);
+}
+function recipeCost(parts,byId,extra){
+ return Math.round(parts.reduce((sum,o)=>sum+o.qty*stockRate(byId.get(o.product)),0))+extra;
+}
+// The stored cost is the last edit. Return current rates without rewriting past sales.
+export function priceCatalog(rows){
+ const byId=new Map(rows.map(p=>[p.id,p]));
+ for(const p of rows){
+   const parts=p.details.recipe;
+   if(parts?.length&&parts.every(o=>byId.has(o.product))){
+     p.cost_cents=String(recipeCost(parts,byId,p.details.extraCost||0));
+   }
+ }
+}
 export function merchandise({need,id,str,integer,admin,color,locked,q}){
  const text=(v,n)=>typeof v==='string'&&v.trim()?str(v,n):'';
  const quantity=(v,each=false)=>{
@@ -40,17 +59,28 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    need(validArtwork(photo),'Choose a built-in icon or smaller photo');
    const extras=ids(b.extras??old?.extras,30),modifiers=ids(d.modifiers,15);
    const recipe=list(d.recipe||[],30).map(o=>({product:id(o.product),qty:quantity(o.qty)}));
-   need(!recipe.length||(!b.track&&unit==='each'&&new Set(recipe.map(o=>o.product)).size===recipe.length),'Bundles use individual components and sell by piece');
+   need(!recipe.length||(!b.track&&unit==='each'&&new Set(recipe.map(o=>o.product)).size===recipe.length),'Use each ingredient once and sell recipes by the piece.');
+   const ingredient=d.ingredient===true;
+   need(!old?.details.ingredient||ingredient,'Reload the ingredient before saving.',409);
+   let pack,cost;
+   if(ingredient){
+     need(b.track===true&&!recipe.length&&!modifiers.length&&!extras.length&&!d.variable&&!b.price,'Ingredients must be tracked and cannot have sale options.');
+     pack={size:quantity(d.pack?.size,unit==='each'),price:integer(d.pack?.price)};
+     if((unit==='kg'&&d.pack.measure==='g')||(unit==='L'&&d.pack.measure==='ml'))pack.measure=d.pack.measure;
+     cost=integer(Math.round(pack.price/pack.size));
+   }else if(!recipe.length)cost=integer(b.cost);
+   const extraCost=recipe.length?integer(d.extraCost??0):0;
    const refs=[...new Set([...extras,...recipe.map(o=>o.product)])];
    need(!refs.includes(key),'An item cannot include itself');
    if(refs.length){
-     const rows=(await db('SELECT id,track_stock,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,refs])).rows;
-     need(rows.length===refs.length,'Invalid add-on');
+     const rows=(await db('SELECT id,active,track_stock,cost_cents,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[w,refs])).rows;
+     need(rows.length===refs.length&&!rows.some(p=>p.details.ingredient&&extras.includes(p.id)),'Invalid ingredient or add-on');
      for(const part of recipe){
        const p=rows.find(x=>x.id===part.product);
-       need(p.track_stock,'Components must track stock');
+       need(p.active&&p.track_stock,'Select an active, stock-tracked ingredient.');
        quantity(part.qty,(p.details.unit||'each')==='each');
      }
+     if(recipe.length)cost=integer(recipeCost(recipe,new Map(rows.map(x=>[x.id,x])),extraCost));
    }
    if(modifiers.length)need((await db("SELECT id FROM ez_rules WHERE workspace_id=$1 AND kind='modifier' AND id=ANY($2::uuid[])",[w,modifiers])).rowCount===modifiers.length,'Unknown modifier');
    if(old){
@@ -58,14 +88,19 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
      if(changedUnit||!b.track||b.active===false)await checkPending(db,w,[key]);
      if(!b.track)need(!(await db('SELECT 1 FROM ez_lots WHERE workspace_id=$1 AND product_id=$2 AND qty>0 LIMIT 1',[w,key])).rowCount,'Resolve stock batches before turning off tracking.',409);
      if(changedUnit)need(!(await db('SELECT 1 FROM ez_stock WHERE workspace_id=$1 AND product_id=$2 AND qty<>0',[w,key])).rowCount,'Clear on-hand stock before changing units');
-     if(changedUnit||!b.track)need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND details->'recipe' @> $2::jsonb",[w,JSON.stringify([{product:key}])])).rowCount,'Update bundles using this component first');
    }
    const taxName=text(d.taxName,50),rate=integer(d.rate??0,0,10000);
    need(!rate||taxName,'Enter a tax label');
-   const details={description:text(d.description,600),unit,barcode,variable:d.variable===true,recipe,modifiers,
+   const details={...(ingredient?{ingredient,pack}:{}),...(recipe.length?{extraCost}:{}),description:text(d.description,600),unit,barcode,variable:d.variable===true,recipe,modifiers,
     photo,shape:['circle','square','diamond','hexagon'].includes(d.shape)?d.shape:'square',rate,taxName};
    need(!(await db("SELECT 1 FROM ez_products WHERE workspace_id=$1 AND id<>$2 AND (sku=$3 OR details->>'barcode'=$3 OR ($4<>'' AND (sku=$4 OR details->>'barcode'=$4)))",[w,key,sku,barcode])).rowCount,'SKU or barcode already used by another item',409);
-   const v=[w,key,id(b.category),name,sku,integer(b.price),integer(b.cost),b.track===true,color(b.color),b.active!==false,
+   let category=b.category;
+   if(ingredient&&!category){
+     const group=await db(`INSERT INTO ez_categories(workspace_id,id,name,color) VALUES($1,$2,'Ingredients','#167968')
+       ON CONFLICT(workspace_id,name) DO UPDATE SET name=excluded.name RETURNING id`,[w,randomUUID()]);
+     category=group.rows[0].id;
+   }
+   const v=[w,key,id(category),name,sku,integer(b.price),cost,b.track===true,color(b.color),b.active!==false,
     text(b.group??old?.variant_group,80),extras,details];
    if(edit)await db(`UPDATE ez_products SET category_id=$3,name=$4,sku=$5,price_cents=$6,cost_cents=$7,track_stock=$8,
     color=$9,active=$10,variant_group=$11,extras=$12,details=$13 WHERE workspace_id=$1 AND id=$2`,v);
@@ -74,6 +109,9 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    return {ok:true,id:key};
  }
  async function checkPending(db,w,keys){
+   const used=await db(`SELECT 1 FROM ez_products p CROSS JOIN LATERAL jsonb_array_elements(p.details->'recipe') part
+     WHERE p.workspace_id=$1 AND (part->>'product')::uuid=ANY($2::uuid[]) LIMIT 1`,[w,keys]);
+   need(!used.rowCount,'Remove this ingredient from existing recipes before changing its unit, tracking or availability.',409);
    const pending=await db(`SELECT 1 FROM ez_documents d CROSS JOIN LATERAL jsonb_array_elements(d.lines) l
      WHERE d.workspace_id=$1 AND d.state IN ('Ordered','Partial','In transit') AND (l->>'id')::uuid=ANY($2::uuid[]) LIMIT 1`,[w,keys]);
    need(!pending.rowCount,'Receive or close open orders before changing stock tracking, units or availability.',409);
@@ -125,18 +163,16 @@ export function merchandise({need,id,str,integer,admin,color,locked,q}){
    let gross=0,cost=0;
    for(const i of items){
      const p=products.find(x=>x.id===i.product);
-     need(p,'Product unavailable',409);
+     need(p&&!p.details.ingredient,'Product unavailable',409);
      const d=p.details,unit=d.unit||'each',qty=quantity(i.qty,unit==='each');
      const price=d.variable?integer(i.price,1):Number(p.price_cents);
      const mods=[];
      let c=Number(p.cost_cents);
      const parts=d.recipe||[];
      if(parts.length){
-       c=0;
-       const rows=(await db('SELECT id,cost_cents FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND track_stock AND active',[w,parts.map(x=>x.product)])).rows;
+       const rows=(await db('SELECT id,cost_cents,details FROM ez_products WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND track_stock AND active',[w,parts.map(x=>x.product)])).rows;
        need(rows.length===parts.length,'A component is unavailable',409);
-       for(const part of parts)c+=part.qty*Number(rows.find(x=>x.id===part.product).cost_cents);
-       c=Math.round(c);
+       c=integer(recipeCost(parts,new Map(rows.map(x=>[x.id,x])),d.extraCost||0));
      }
      for(const key of d.modifiers||[]){
        const g=rules.find(x=>x.id===key&&x.kind==='modifier');

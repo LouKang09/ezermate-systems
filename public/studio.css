@@ -135,3 +135,22 @@
 .ez-donut.ez-pie:before,.ez-donut.ez-pie:after{display:none}
 .shop .item-group strong{width:auto;min-width:22px;padding:0 5px}
 .shell #item-space .metrics .stat:first-child .ez-icon{color:inherit}
+
+/* Recipe builder */
+#bundle,.recipe-totals,#component-list{display:grid;gap:12px;min-width:0}
+#bundle{container-type:inline-size;border-top:1px solid var(--line);padding-top:16px}
+#bundle :is(h3,p){margin:0}
+#bundle .part-row{grid-template-columns:minmax(0,2fr) minmax(76px,1fr) minmax(75px,.8fr) 38px;gap:9px;padding-bottom:11px;border-bottom:1px solid var(--line)}
+#bundle .part-row :is(input,select,button){width:100%;min-width:0;height:42px;padding-inline:8px}
+.part-sub{grid-column:1/-1;display:flex;justify-content:space-between;font-size:.83rem;gap:10px;color:var(--muted)}
+.recipe-totals{background:#f3f7fc;color:#183458;padding:14px;border-radius:12px;gap:8px}
+.recipe-totals .bill-row{align-items:baseline;gap:10px;margin:0;flex-wrap:wrap}
+.recipe-totals b{font-variant-numeric:tabular-nums}
+#recipe-profit{color:#08795f}
+#recipe-profit.loss{color:#b32636}
+@container (max-width:450px){
+ #bundle .part-row{grid-template-columns:minmax(0,1fr) minmax(72px,.8fr) 42px}
+ #bundle .part-row label:first-child{grid-column:1/-1}
+ #bundle .op-tools button{flex:1 1 145px}
+}
+

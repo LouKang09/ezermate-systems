@@ -1,3 +1,4 @@
+import {inventoryRateSQL} from './merchandise.mjs';
 const local="(now() AT TIME ZONE 'Asia/Manila')::date";
 export const expiredQty=`COALESCE((SELECT sum(l.qty) FROM ez_lots l WHERE l.workspace_id=s.workspace_id AND l.branch_id=s.branch_id AND l.product_id=s.product_id AND l.expires<${local}),0)`;
 
@@ -38,7 +39,7 @@ export async function restoreSaleLots(db,u,br,sale){
 
 export async function batches(q,w,br){
  return (await q(`SELECT l.branch_id,l.product_id,b.name branch,p.name,p.sku,l.code,l.expires::text,
-  l.expires-${local} days,l.qty,p.details->>'unit' unit,round(l.qty*p.cost_cents) value
+  l.expires-${local} days,l.qty,p.details->>'unit' unit,round(l.qty*${inventoryRateSQL}) value
   FROM ez_lots l JOIN ez_products p ON (p.workspace_id,p.id)=(l.workspace_id,l.product_id)
   JOIN ez_branches b ON (b.workspace_id,b.id)=(l.workspace_id,l.branch_id)
   WHERE l.workspace_id=$1 AND ($2::uuid IS NULL OR l.branch_id=$2) AND l.qty>0 ORDER BY l.expires,p.name,l.code`,[w,br])).rows;

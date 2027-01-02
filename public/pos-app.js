@@ -195,12 +195,11 @@ function account(){
    ...(user.pos?[row('Discount limit',user.discount_limit+'%'),row('Refunds',user.allow_returns?'Allowed':'Requires approval')]:[]),
    ...(!user.pos?[row('Tools',nav.filter(([key])=>canView(key)&&!['account','help'].includes(key)).map(x=>x[2]).join(', ')||'Account only')]:[])
  ].join(''):row('Access','Back office')+row('Branch access','All branches');
- content().innerHTML=page('My account',user.business,'<button type="button" data-tour><i data-ez-icon="circle-play"></i> Replay guide</button>')+
+ content().innerHTML=page('My account',user.business,'<button type="button" data-tour>Replay guide</button>')+
  `<div class="profile-grid">
    <section class="card identity-card">
      <div class="identity-heading"><span aria-hidden="true">${esc(initials)}</span><div><h2>${esc(user.name)}</h2><span>${esc(role)}</span></div></div>
      <dl>${row('Email',user.email)}${owner?row('Branch access','All branches'):row('Business',user.business)}</dl>
-     <button type="button" data-action="logout">Sign out</button>
    </section>
    ${owner?planPanel():`<section class="card privileges"><h2><i data-ez-icon="badge-check"></i> Your access</h2><dl>${access}</dl>
    <p class="small muted">Contact the business owner to update your permissions.</p></section>`}

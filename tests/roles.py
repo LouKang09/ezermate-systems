@@ -18,6 +18,24 @@ with sync_playwright() as p:
             page.set_viewport_size(dict(width=width, height=840))
             page.wait_for_timeout(80)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (page.url, width)
+            if find('.profile-grid').count():
+                assert find('[data-action=logout]').count()==1
+                button=find('.pagehead [data-tour]')
+                button.locator('svg').wait_for()
+                assert button.locator('svg').count()==1
+                delta=button.evaluate('''el=>{
+                    const range=document.createRange()
+                    range.selectNodeContents(el.lastChild)
+                    const txt=range.getBoundingClientRect(), icon=el.querySelector('svg').getBoundingClientRect()
+                    return Math.abs((txt.top+txt.bottom-icon.top-icon.bottom)/2)
+                }''')
+                assert delta<=1.5,(width,delta)
+                if find('[data-mobile-menu]').is_visible():
+                    find('[data-mobile-menu]').click()
+                    find('aside [data-action=logout]').wait_for()
+                    page.keyboard.press('Escape')
+                if os.getenv('REVIEW') and width in [390,1440]:
+                    page.screenshot(path=f"/tmp/{'owner' if find('.account-plan').count() else 'cashier'}-{width}.png")
 
     def sign_in(email):
         find('input[name=email]').fill(email)
@@ -28,6 +46,26 @@ with sync_playwright() as p:
     page.goto(origin)
     find('#products button').first.wait_for()
     layouts()
+    for width in [320,390,768,940,1440]:
+        page.set_viewport_size(dict(width=width,height=900))
+        page.wait_for_timeout(100)
+        if os.getenv('REVIEW'):
+            find('#pricing').screenshot(path=f'/tmp/plans-{width}.png')
+        if width>=940:
+            pro,business=[find('#'+key+'-plan .btn').bounding_box() for key in ['pro','business']]
+            assert abs(pro['y']-business['y'])<1 and pro['x']<business['x']
+    for key in ['business','pro']:
+        panel=find('#'+key+'-plan')
+        panel.locator('button').click()
+        assert panel.locator('details[open]').count()==panel.locator('details').count()>0
+        assert find('#pricing details[open]').count()==panel.locator('details').count()
+        layouts()
+        panel.locator('button').click()
+        assert find('#pricing details[open]').count()==0
+        panel.locator('a[data-plan]').click()
+        assert find('select[name=interest]').input_value()=='Ezermate '+key.title()
+        assert find('select[name=service]').input_value()=='POS & sales management'
+    print('PASS independent plan comparison, inquiry selection and quote alignment')
     find('#sell').click()
     find('#again').click()
     page.goto(origin+'/pos#register')

@@ -9,9 +9,9 @@
 <link rel="canonical" href="https://ezermatesystems.com/">
 <link rel="icon" href="/ezermate-logo.png">
 <link rel="preload" as="font" type="font/woff2" href="/dm-sans.woff2" crossorigin>
-<link rel="stylesheet" href="/storefront.css?v=3">
+<link rel="stylesheet" href="/storefront.css?v=4">
 <script defer src="/vendor/lucide.js?v=0.468.0"></script>
-<script defer src="/storefront.js?v=3"></script>
+<script defer src="/storefront.js?v=4"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -68,40 +68,66 @@
 <div><i data-lucide="clipboard-list"></i><div><h3>Administrator</h3><p>Manage your catalog, adjust stock, record expenses and set up cashiers.</p></div></div>
 <div><i data-lucide="shopping-bag"></i><div><h3>Cashier</h3><p>Take orders, print receipts and review your own sales at your assigned branch.</p></div></div>
 </div></div></section>
-<section class="wrap section" id="pricing" aria-labelledby="pro-title">
+<section class="wrap section" id="pricing" aria-labelledby="plans-title">
 <div class="label">Ezermate POS pricing</div>
-<h2 id="pro-title">Try Pro free for 30 days.</h2>
-<p class="pro-lede">Set up your own products, staff and branches. Your trial begins after approval and activation. No card or automatic renewal.</p>
-<div class="pro-panel">
-<article class="pro-offer">
-<div class="plan-name"><i data-lucide="store"></i><h3>Ezermate Pro</h3></div>
-<div class="billing-label">After your trial</div>
-<b id="price">Request a quote</b>
-<p id="scope">Tell us how many stores and counters you run. We’ll confirm your monthly fee in pesos and any setup costs before you subscribe.</p>
-<div class="pro-actions">
-<a class="btn" href="/pos#register">Request a 30-day trial <i data-lucide="arrow-right"></i></a>
-<a class="btn white" href="#contact" data-plan="Ezermate Pro" data-intent="POS &amp; sales management">Get a Pro quote <i data-lucide="arrow-down"></i></a>
+<div class="plan-intro">
+<div><h2 id="plans-title">Compare Pro and Business</h2>
+<p>Try Pro free for 30 days after approval and activation. No card or automatic renewal.</p></div>
+<a href="/pos#register" class="btn">Request a Pro trial <i data-lucide="arrow-right"></i></a>
 </div>
-<small>Requires internet. Use your own compatible devices. Verify GCash and card payments separately.</small>
-</article>
+<div class="plan-jump"><a href="#pro-plan">Pro</a><a href="#business-plan">Business</a></div>
+<div class="plan-grid">
+<article class="plan-card" id="pro-plan" aria-labelledby="pro-title">
+<div class="plan-name"><i data-lucide="store"></i><h3 id="pro-title">Ezermate Pro</h3></div>
+<p class="plan-purpose">Run daily sales, track ingredient costs and manage staff and stock across branches.</p>
+<div class="plan-price"><span>After your trial</span><b id="price">Request a quote</b></div>
+<p class="plan-scope" id="scope">Tell us how many stores and counters you run. We’ll confirm the monthly fee in pesos and any setup costs.</p>
+<a class="btn white" href="#contact" data-plan="Ezermate Pro" data-intent="POS &amp; sales management">Get a Pro quote <i data-lucide="arrow-down"></i></a>
 <div class="includes">
-<div class="inclusion-title"><h3>What’s included in Pro</h3><button type="button" id="expand-pro" hidden>Expand all</button></div>
-<details open><summary><i data-lucide="scan-barcode"></i>Checkout &amp; receipts</summary>
+<div class="inclusion-title"><h4>What’s included in Pro</h4><button type="button" id="expand-pro" hidden>Expand all</button></div>
+<details><summary><i data-lucide="scan-barcode"></i>Checkout &amp; receipts</summary>
 <p>Scan SKUs, hold tickets, apply discounts and record cash, GCash or card payments. Print 58 mm or 80 mm receipts and track full refunds.</p></details>
 <details><summary><i data-lucide="boxes"></i>Inventory &amp; purchasing</summary>
-<p>Review low stock and suggested orders. Receive supplier deliveries in stages, transfer between branches, count stock, track expiry dates by batch and print barcode labels.</p></details>
+<p>Receive deliveries in stages, update ingredient costs, transfer stock, count items, track expiry dates and record waste. Print barcode labels and review suggested orders.</p></details>
+<details><summary><i data-lucide="chef-hat"></i>Recipes &amp; kitchen orders</summary>
+<p>Calculate serving costs, link extras and substitutions to ingredients, check batch yields and send paid tickets to the kitchen screen.</p></details>
+<details><summary><i data-lucide="chart-no-axes-combined"></i>Reports &amp; Business Health</summary>
+<p>Compare sales by item, cashier, branch or payment method. Export CSVs and schedule sales summaries. See stock risks, margin alerts and suggested prices.</p></details>
 <details><summary><i data-lucide="users"></i>Staff access &amp; timecards</summary>
 <p>Set roles, discount limits and refund permissions. Give employees individual logins, export clocked hours and reconcile cash at shift close.</p></details>
-<details><summary><i data-lucide="chart-no-axes-combined"></i>Reports &amp; branch comparisons</summary>
-<p>Compare sales by item, employee, branch or payment method. Check product costs, margins and refunds, export to CSV or schedule daily, weekly or monthly summaries. Business Health highlights sales changes and stock risks.</p></details>
 <details><summary><i data-lucide="heart"></i>Customers &amp; loyalty</summary>
-<p>Import customers from a spreadsheet using the CSV template. Track visits, view purchases and let members earn and redeem points.</p></details>
-<details><summary><i data-lucide="chef-hat"></i>Menus &amp; kitchen orders</summary>
-<p>Build variants and priced extras. Mark dine-in, takeout or delivery orders, show customers their totals and send paid tickets to the kitchen screen.</p></details>
+<p>Import customers from a CSV file, track visits and purchases, and let members earn and redeem points.</p></details>
 <details><summary><i data-lucide="blocks"></i>Branding, support &amp; integrations</summary>
-<p>Add your logo, choose colors and customize receipt text. Contact support in the app or connect your reporting tools with read-only API keys.</p></details>
-</div></div>
-<div class="project-link"><p><strong>Choosing a plan?</strong> Free covers one branch, checkout, basic stock and a sales dashboard. Pro adds the tools above. Business adds customizable dashboards, branch targets, cashier comparisons, expense budgets, profit forecasts and a branded online shop for pickup orders paid in store.</p><a class="textlink" href="#contact" data-plan="Help me choose">Compare plans with us <i data-lucide="arrow-right"></i></a></div>
+<p>Add your logo, choose colors and customize receipt text. Contact support in the app or connect reporting tools with read-only API keys.</p></details>
+</div>
+</article>
+<article class="plan-card" id="business-plan" aria-labelledby="business-title">
+<div class="plan-name"><i data-lucide="building-2"></i><h3 id="business-title">Ezermate Business</h3></div>
+<p class="plan-purpose">Get everything in Pro, plus online pickup orders, custom dashboards and financial planning for each branch.</p>
+<div class="plan-price"><span>Based on your setup</span><b>Custom quote</b></div>
+<p class="plan-scope">Tell us which branches will accept pickup orders and how many counters you need. We’ll prepare a Business quote in pesos.</p>
+<a class="btn" href="#contact" data-plan="Ezermate Business" data-intent="POS &amp; sales management">Get a Business quote <i data-lucide="arrow-down"></i></a>
+<div class="includes">
+<div class="inclusion-title"><h4>Everything in Pro, plus</h4><button type="button" id="expand-business" hidden>Expand all</button></div>
+<details><summary><i data-lucide="shopping-bag"></i>Online shop &amp; pickup orders</summary>
+<p>Share a branded ordering link for eligible fixed-price items. Customers choose a pickup branch and pay in store. Staff manage the orders in the POS.</p></details>
+<details><summary><i data-lucide="layout-dashboard"></i>Custom dashboards</summary>
+<p>Choose and arrange dashboard sections to put sales totals, trends, branch comparisons or Business Health first.</p></details>
+<details><summary><i data-lucide="target"></i>Monthly branch targets</summary>
+<p>Set a sales goal for each branch. See progress after refunds, the amount still needed and the daily pace required to reach the goal.</p></details>
+<details><summary><i data-lucide="wallet"></i>Expense budgets</summary>
+<p>Set a monthly spending limit for each branch, compare it with recorded expenses and spot overspending early.</p></details>
+<details><summary><i data-lucide="chart-line"></i>Month-end forecasts</summary>
+<p>Estimate month-end profit and spending from completed days this month. Check projected losses and budget overruns while there’s time to act.</p></details>
+<details><summary><i data-lucide="users-round"></i>Cashier performance</summary>
+<p>Compare sales, order counts, discounts and refunds by cashier and branch. Review cash differences from closed shifts.</p></details>
+<details><summary><i data-lucide="arrow-right-left"></i>Stock transfer suggestions</summary>
+<p>When one branch runs low, see whether another has stock to spare after accounting for its own sales pace and low-stock threshold.</p></details>
+</div>
+</article>
+</div>
+<p class="plan-terms">Both plans require internet and compatible devices. Verify GCash and card payments separately.</p>
+<div class="project-link"><p><strong>Need the basics?</strong> Free covers checkout, stock balances and a sales dashboard for one branch.</p><a class="textlink" href="#contact" data-plan="Help me choose">Help me choose <i data-lucide="arrow-right"></i></a></div>
 <div class="project-link"><p><strong>Need something specific?</strong> We quote custom reports, delivery workflows and websites separately.</p><a class="textlink" href="#contact" data-intent="Custom automation">Discuss a project <i data-lucide="arrow-right"></i></a></div>
 </section>
 <section class="wrap split section" id="faq">

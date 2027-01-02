@@ -124,16 +124,24 @@
   const revealPlans=()=>{if(location.hash==='#donmac') $('donmac').open=true;};
   window.addEventListener('hashchange',revealPlans);
   revealPlans();
-  const panels=[...document.querySelectorAll('#pricing details')];
-  const expand=$('expand-pro');
-  const sync=()=>{expand.textContent=panels.every(p=>p.open)?'Collapse all':'Expand all'};
-  expand.hidden=false;
-  expand.onclick=()=>{
-    const open=!panels.every(p=>p.open);
-    panels.forEach(p=>p.open=open);
+  for(const card of document.querySelectorAll('#pricing .includes')){
+    const panels=[...card.querySelectorAll('details')];
+    const expand=card.querySelector('button');
+    const plan=card.closest('article').querySelector('h3').textContent;
+    const sync=()=>{
+      const action=panels.every(p=>p.open)?'Collapse all':'Expand all';
+      expand.textContent=action;
+      expand.setAttribute('aria-label',action+' '+plan+' features');
+    };
+    expand.hidden=false;
+    expand.onclick=()=>{
+      const open=!panels.every(p=>p.open);
+      panels.forEach(p=>p.open=open);
+      sync();
+    };
+    panels.forEach(p=>p.addEventListener('toggle',sync));
     sync();
-  };
-  panels.forEach(p=>p.addEventListener('toggle',sync));
+  }
   const form=$('inquiry-form');
   const showInterest=()=>$('plan-interest').style.display=form.elements.service.value==='POS & sales management'?'':'none';
   form.elements.service.onchange=showInterest;

@@ -86,7 +86,6 @@
 .profile-grid dl>div{display:flex;gap:14px;align-items:baseline;justify-content:space-between}
 .profile-grid dt{flex:none;font-size:13px}
 .profile-grid dd{font-weight:620;text-align:right}
-.profile-grid .identity-card>button{align-self:flex-start;margin-top:auto}
 .profile-grid .account-plan .op-tools,.profile-grid .privileges p{margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
 .profile-grid .account-plan p{line-height:1.6;max-width:54ch}
 .profile-grid .account-plan a{font-size:13px;text-decoration:none;font-weight:670;gap:4px;line-height:2}
